@@ -1,6 +1,6 @@
 # Plan de desarrollo de software con agentes
 
-Versión 1.1 · 27-nov-2026
+Versión 1.2 · 27-nov-2026
 
 Guía para llevar un cambio hecho con un agente de IA desde el pedido hasta producción, en
 aplicaciones back (Java, Go, Python, Rust, Node y otros) y front (JavaScript, TypeScript y sus
@@ -19,7 +19,8 @@ hace; su "Aplica" orienta, pero no agrega obligaciones.
 Con Claude Code se arranca con el prompt del anexo C.1. Cada repo registra en su `AGENTS.md` qué
 controles puede ejecutar hoy (sección 8). Cuando un control obligatorio no se puede correr, decide la
 regla de "Controles que el repo no puede correr" de la sección 2. El anexo D da las herramientas y los
-comandos de cada stack.
+comandos de cada stack. El anexo E dice qué skills del equipo, guardadas en la carpeta `skills/` de este repo,
+apoyan cada etapa desde que el cambio tiene commits hasta que se cierra.
 
 ## Por qué
 
@@ -131,11 +132,11 @@ flowchart TD
 | Probar | 4 | Implementar | Todo | Primero las pruebas derivadas de la especificación, que fallan por la razón correcta. En riesgo alto las escribe un subagente que solo ve la especificación y las firmas públicas (anexo C.8), y una persona las aprueba. Después, el implementador no las cambia: si hace falta tocarlas, se detiene, y la persona aprueba ese cambio en el diff. Después, el código mínimo que las pasa, con los principios de la sección 7. Un commit por cambio lógico, con sus pruebas | Rama con commits pequeños |
 | Probar | 5 | Verificar | Todo | Pruebas unitarias y de integración, cobertura sin exclusiones nuevas y análisis estático. Cobertura: el umbral que exige el build donde lo mide, y 90 % en cada archivo o módulo tocado que aparezca en el reporte. Donde no hay reporte, o el código está excluido, la evidencia lista qué pruebas cubren cada función tocada: la exclusión no exime de probar. Se pega la salida real | Evidencia de comandos |
 | Probar | 6 | Atacar | Según sección 4 | Las técnicas de prueba de la sección 5. Cada contraejemplo queda como caso fijo | Pruebas nuevas |
-| Revisar | 7 | Revisar | Riesgo medio y alto; en riesgo bajo basta `/code-review` | Revisión adversarial con juez (sección 5.1). Se corrige después de tener la lista, un commit por fallo | Tabla de hallazgos aceptados y rechazados |
+| Revisar | 7 | Revisar | Riesgo medio y alto; en riesgo bajo basta `/code-review` o `pr-reviewer` | Revisión adversarial con juez (sección 5.1). Se corrige después de tener la lista, un commit por fallo. `pr-reviewer` no la sustituye: no reproduce cada hallazgo con una prueba | Tabla de hallazgos aceptados y rechazados |
 | Asegurar | 8 | Asegurar | Según sección 4 | Seguridad (`security-reviewer`), esquema y migración (`schema-reviewer`, `review-migration`), consultas (`hunt-n-plus-one`, `explain-this-query`). En todo cambio: dependencias nuevas verificadas y diff sin secretos | Hallazgos resueltos o con seguimiento |
-| | | **Control 2** | | Se abren los PR que pida el flujo de ramas del equipo. El PR que llega a producción lleva la descripción completa del anexo B, y los de otros ambientes la enlazan. Una persona revisa ese PR, con un segundo revisor de IA como segunda lectura. Revisa lo que el agente no puede verificar de sí mismo: que la ficha coincida con el diff real, la intención, el diff de las pruebas (aserciones borradas, pruebas desactivadas con `@Disabled`, `t.Skip`, `@pytest.mark.skip`, `#[ignore]` o `it.skip`, exclusiones de cobertura), los hallazgos rechazados, los riesgos abiertos y la vuelta atrás. Vuelve a correr al menos un comando de la evidencia. Si hay ADR, quien autoriza lo pasa a aceptada antes del merge a producción | PR aprobado |
-| Operar | 9 | Entregar | Todo | Promoción por los ambientes del equipo (por ejemplo DEV y QA) y verificación en cada uno con los pasos "Cómo verificarlo" del anexo B. Después, merge a producción y, ya desplegado, verificación con el monitoreo del servicio comparando contra el día anterior | **Control 3:** el despliegue a PRO lo aprueba una persona; el agente nunca lo lanza |
-| Operar | 10 | Cerrar | Todo salvo trivial | ADR enlazado en el ticket o issue; documentos y diagramas al día; huecos sin corregir quedan como `PENDING:` con su ticket o issue; lo que falló dos veces se vuelve regla (regla 13) | Seguimiento del ADR |
+| | | **Control 2** | | Se abren los PR que pida el flujo de ramas del equipo (`crear-pr`) y se anotan en la hoja de control (`registrar-prs`). El PR que llega a producción lleva la descripción completa del anexo B, y los de otros ambientes la enlazan. Una persona revisa ese PR, con un segundo revisor de IA como segunda lectura (`pr-reviewer`, o `revisar-prs-hoja` para los PR pendientes del equipo). Revisa lo que el agente no puede verificar de sí mismo: que la ficha coincida con el diff real, la intención, el diff de las pruebas (aserciones borradas, pruebas desactivadas con `@Disabled`, `t.Skip`, `@pytest.mark.skip`, `#[ignore]` o `it.skip`, exclusiones de cobertura), los hallazgos rechazados, los riesgos abiertos y la vuelta atrás. Vuelve a correr al menos un comando de la evidencia. Si hay ADR, quien autoriza lo pasa a aceptada antes del merge a producción | PR aprobado |
+| Operar | 9 | Entregar | Todo | Promoción por los ambientes del equipo (por ejemplo DEV y QA), con las ramas de ambiente al día (`actualizar-ramas-ambientes`), y verificación en cada uno con los pasos "Cómo verificarlo" del anexo B. Después, merge a producción; `pendientes-pro` dice qué está mergeado y sin desplegar, y qué se iría en el mismo despliegue. Ya desplegado, verificación con el monitoreo del servicio comparando contra el día anterior, y registro del despliegue (`registrar-despliegues-pro`) | **Control 3:** el despliegue a PRO lo aprueba una persona; el agente nunca lo lanza |
+| Operar | 10 | Cerrar | Todo salvo trivial | ADR enlazado en el ticket o issue; documentos y diagramas al día; huecos sin corregir quedan como `PENDING:` con su ticket o issue; lo que falló dos veces se vuelve regla (regla 13). El tablero de cambios (`seguimiento`) refleja la etapa; las validaciones humanas las marca una persona | Seguimiento del ADR |
 
 STRIDE es un repaso de amenazas por categoría: suplantación, manipulación de datos, repudio, fuga de
 información, denegación de servicio y elevación de privilegios. Basta una línea por categoría que
@@ -840,7 +841,8 @@ Cómo se hace, siempre solo sobre el diff:
 - **Cómo:** prueba de volumen fuera del PR, antes del merge a producción, con la herramienta del
   equipo (k6, Gatling, JMeter, Locust). La agenda quien conduce, con el equipo que opera el ambiente;
   el agente no la lanza. Se vigila con el monitoreo del servicio y de su base, y se compara contra la
-  línea base. En el front, los presupuestos de rendimiento del build (tamaño del bundle, Core Web
+  línea base. Las skills de monitoreo del equipo, de solo lectura, pueden publicar el estado cada pocos
+  minutos durante la prueba; dependen de la infraestructura de cada equipo y no están en `skills/`. En el front, los presupuestos de rendimiento del build (tamaño del bundle, Core Web
   Vitals con Lighthouse) cumplen el mismo papel.
 
 ### 5.13 Evals y LLM como juez
@@ -1161,7 +1163,7 @@ repo no puede correr" (sección 2).
 | `boring-tech-advisor`, `incident-thinker`, `security-reviewer`, `schema-reviewer` | Subagentes de revisión | Plugin `backend-design` de Claude Code |
 | `review-migration`, `hunt-n-plus-one`, `explain-this-query`, `observability-by-default` | Skills de revisión | Plugin `backend-design` |
 | Un segundo modelo | La CLI de otro proveedor, en modo de solo lectura | Instalación local; opcional (regla 11) |
-| Skills del equipo | Abrir PR, monitorear el servicio, registrar despliegues | Se versionan en un repo del equipo (fase 2); mientras, en la configuración local |
+| Skills del equipo | Abrir y registrar PR, revisar PR, ver qué falta desplegar, registrar despliegues, llevar el tablero de cambios | En la carpeta `skills/` de este repo, con la configuración del equipo por llenar (anexo E). Las de monitoreo del servicio, en la configuración local de cada equipo |
 
 Quien no tenga una de estas herramientas hace el paso a mano con el mismo criterio, y lo dice en la
 evidencia.
@@ -1171,7 +1173,7 @@ evidencia.
 | Fase | Qué | Quién lo puede hacer |
 | --- | --- | --- |
 | 1 | Guía y ADR de adopción publicados. Obliga en los PR hechos con un agente en dos repos piloto que elige el equipo; en los demás repos es voluntaria. El agente arranca con el prompt del anexo C.1, y quien revisa un PR del piloto sin la evidencia del anexo B no lo aprueba | El equipo, de inmediato |
-| 2 | `AGENTS.md` o `CLAUDE.md` en cada repo con las reglas de esta guía, las mañas del repo y la tabla de capacidades (sección 8); plantilla de PR; skills de revisión adversarial y de ADR versionadas; detección de secretos también en pre-commit. Además, repo por repo y con su ADR: base real para pruebas (Testcontainers o equivalente), mutación con herramienta en dos repos, reglas de arquitectura con línea base, y en el front, E2E y accesibilidad; un índice de ADR por repo | El equipo, repo por repo |
+| 2 | `AGENTS.md` o `CLAUDE.md` en cada repo con las reglas de esta guía, las mañas del repo y la tabla de capacidades (sección 8); plantilla de PR; skills de revisión adversarial y de ADR versionadas, junto a las de PR y despliegue que ya están en `skills/` (anexo E); detección de secretos también en pre-commit. Además, repo por repo y con su ADR: base real para pruebas (Testcontainers o equivalente), mutación con herramienta en dos repos, reglas de arquitectura con línea base, y en el front, E2E y accesibilidad; un índice de ADR por repo | El equipo, repo por repo |
 | 3 | CI: las pruebas corren en todos los PR hacia las ramas que despliegan; revisión de las exclusiones de cobertura; mutación sobre el diff, primero informativa y después con umbral; trabajos programados | Requiere a quien administra el CI |
 
 **El piloto** dura seis semanas o diez PR, lo que llegue después. Lo lleva quien conduce los cambios
@@ -1554,6 +1556,40 @@ Toda herramienta nueva entra con la regla 12: se confirma que existe, que está 
 versión es la vigente, y se decide en el repo. Esta tabla se revisó el 27-nov-2026; las versiones
 cambian.
 
+## Anexo E. Skills del equipo
+
+Skills de Claude Code para las etapas 7 a 10 y los controles 2 y 3. Están en la carpeta [`skills/`](skills/README.md)
+de este repo, sin datos de ningún equipo: antes de usarlas se llena su configuración (organización de GitHub,
+revisores, ids de las hojas, repos), como dice el README de la carpeta. Asumen ramas de ambiente `deploy_DEV`,
+`deploy_QA` y `deploy_PRO`, y despliegues que registran Deployments de GitHub en el ambiente de producción.
+
+| Skill | Etapa o control | Qué hace | Qué no hace |
+| --- | --- | --- | --- |
+| `actualizar-ramas-ambientes` | 9, antes de armar las ramas por ambiente | Pone las ramas de ambiente locales en el commit de `origin`, solo con fast-forward | No reescribe ramas con commits locales ni cambia de rama; pregunta |
+| `crear-pr` | Control 2 | Abre los PR del flujo de ramas: la rama de cada ambiente sale de ese ambiente y lleva los commits propios por cherry-pick. Pide review a los revisores del equipo | No usa `--force`, no rehace ramas que salieron de otro ambiente, no firma como IA |
+| `registrar-prs` | Control 2 | Anota cada PR propio en la hoja de control y le actualiza ronda, aprobado, revisor y estado desde GitHub | No toca filas de otros ni abre, mergea o comenta PR |
+| `pr-reviewer` | 7 en riesgo bajo; control 2 como segunda lectura de IA | Review de un PR con un subagente revisor; verifica cada crítico leyendo el código antes de mostrarlo | No sustituye la revisión adversarial con juez (5.1). No publica ni aprueba sin confirmación |
+| `revisar-prs-hoja` | Control 2, del lado de quien revisa | `pr-reviewer` en paralelo sobre los PR de otros pendientes en la hoja de control, con 2ª vuelta sobre lo que se atendió | No publica sin confirmación ni marca aprobado en la hoja |
+| `pendientes-pro` | 9 y control 3 | Dice qué está mergeado a producción y no desplegado, qué cambios de otros se irían en el mismo despliegue y qué PR ya tiene todos los approves | Solo lee: no mergea ni despliega |
+| `registrar-despliegues-pro` | 9, ya desplegado | Anota en la hoja de despliegues cada PR propio que llegó a producción, con el despliegue que lo llevó | No borra ni edita filas; no registra PR de otros |
+| `seguimiento` | 10, y cada mañana | Avanza en el tablero de cambios las etapas técnicas con lo que dice GitHub y escribe el resumen del día | Nunca marca las validaciones humanas (plan, probado en QA, verificado en PRO), que son los tres puntos de control |
+
+**Un cambio con ellas, de punta a punta:**
+
+1. Etapas 0 a 6 con el prompt del anexo C.1, y revisión adversarial con juez si el riesgo la pide (etapa 7).
+2. `actualizar-ramas-ambientes`, y `crear-pr` para abrir los PR de cada ambiente; `crear-pr` llama a
+   `registrar-prs`.
+3. `pr-reviewer` sobre el PR propio antes de pedir review; quien revisa usa `revisar-prs-hoja`. Cada vuelta de
+   comentarios atendidos se vuelve a anotar con `registrar-prs`.
+4. Verificación en DEV y QA con los pasos "Cómo verificarlo". `seguimiento` mueve el cambio de etapa, y la persona
+   marca "probado en QA".
+5. Merge a producción. `pendientes-pro` dice qué se va en el despliegue; una persona lo aprueba y lo lanza (control 3).
+6. Ya desplegado: verificación con el monitoreo del servicio, `registrar-despliegues-pro` y, en el tablero, la
+   persona marca "verificado".
+
+Estas skills son prompts en producción: cambiarlas es un cambio de tipo IA, con evals (sección 5.13), y las que leen
+hojas, tableros o PR siguen la regla 6.
+
 ## Fuentes
 
 - [Adversarial code review](https://asdlc.io/patterns/adversarial-code-review/): el revisor trabaja
@@ -1587,3 +1623,4 @@ cambian.
 | --- | --- | --- |
 | 1.0 | 27-nov-2026 | Versión inicial, escrita para un equipo y sus repos: ejemplos, incidentes y herramientas de ese equipo, centrada en Java y un BFF en Node |
 | 1.1 | 27-nov-2026 | Sin menciones a repos, incidentes, tickets ni personas. Aplica a back (Java, Go, Python, Rust, Node) y front (JS y TS): señales del diff, rutas, principios y herramientas por stack; esqueletos de propiedades y fuzzing de API en cinco stacks; sección 5.16 de pruebas de front; tabla de capacidades por repo en la sección 8 |
+| 1.2 | 27-nov-2026 | Skills del equipo en la carpeta `skills/`, sin datos de ningún equipo: abrir y registrar PR, revisar PR, ver qué falta desplegar, registrar despliegues y llevar el tablero de cambios. Nuevo anexo E con la etapa de cada una y lo que no hace; las etapas 7, 9 y 10, el control 2 y las secciones 5.12, 8 y 9 las citan |
