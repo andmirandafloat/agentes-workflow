@@ -160,7 +160,7 @@ aplique.
 | Revisores | Subagentes en contexto nuevo u otro modelo | Buscan fallos. No corrigen ni aprueban |
 | Juez | Un subagente en contexto nuevo (anexo C.3), nunca la sesión que implementó | Reproduce cada hallazgo y decide |
 | Quien revisa el PR | Otra persona del equipo | Control 2. Lee siempre los hallazgos rechazados y los riesgos abiertos, en todo riesgo |
-| Quien autoriza el ADR | Liderazgo técnico o arquitectura; mientras no se nombre, quien revisa el PR | Pasa el ADR de propuesta a aceptada antes del merge a producción, y firma las excepciones de riesgo alto |
+| Quien autoriza el ADR | Liderazgo técnico o arquitectura; mientras no se nombre, quien revisa el PR | Pasa el ADR de propuesta a aceptada al aprobar los cambios en el control 2, antes de cerrar las ramas de ambiente y del merge a producción (sección 6), y firma las excepciones de riesgo alto |
 | Quien aprueba el despliegue | Quien aprueba producción en la plataforma de CI/CD | Control 3 |
 
 **Terminado** significa:
@@ -371,6 +371,7 @@ Cómo se hace:
 
 1. Las propiedades salen de las invariantes de la especificación, de los tipos, de la documentación
    del código y del uso; no de leer la implementación para ver qué devuelve. Prompt en el anexo C.4.
+   En riesgo alto las escribe un subagente en contexto nuevo, no la sesión que implementó (etapa 6).
 2. Con la librería de propiedades del stack (anexo D), o con un generador propio de semilla fija
    cuando el repo no la tiene. La librería es una dependencia de prueba nueva: entra con la regla 12.
    En Go no hace falta, porque el fuzzing nativo de `go test` sirve como motor de propiedades.
@@ -534,7 +535,7 @@ ninguna regla de negocio: solo se exige que falle con control.
 Cómo se hace:
 
 1. Por cada operación nueva o cambiada, cientos de peticiones generadas con semilla fija, en dos
-   capas:
+   capas (en riesgo alto, la prueba la escribe un subagente en contexto nuevo; etapa 6):
    - **Basura pura**, que prueba el contrato de error: tipos cruzados, nulos, vacíos, números
      enormes y negativos, Unicode raro, caracteres de control, JSON truncado o muy anidado, headers
      faltantes, repetidos o con saltos de línea.
@@ -1286,7 +1287,7 @@ Todo va en la descripción del PR que llega a producción. Si el flujo tiene PR 
 | Control | Comando o acción | Resultado |
 | --- | --- | --- |
 | Suite | `<comando de pruebas del repo>` | 512 pruebas, 0 fallos |
-| Cobertura de lo tocado | `<reporte de cobertura>` | 93 % |
+| Cobertura de las líneas nuevas o modificadas | `<reporte de cobertura>` | 93 % |
 
 ## Hallazgos de la revisión adversarial
 | # | Hallazgo | Lente | Gravedad | Veredicto | Prueba | Estado |
@@ -1594,13 +1595,14 @@ revisores, ids de las hojas, repos), como dice el README de la carpeta. Asumen r
 
 **Un cambio con ellas, de punta a punta:**
 
-1. Etapas 0 a 6 con el prompt del anexo C.1, y revisión adversarial con juez si el riesgo la pide (etapa 7).
-2. `actualizar-ramas-ambientes`, y `crear-pr` para abrir los PR de cada ambiente; `crear-pr` llama a
+1. Etapas 0 a 6 con el prompt del anexo C.1, revisión adversarial con juez si el riesgo la pide (etapa 7) y
+   las revisiones de la etapa 8 que pida la ruta.
+2. Control 2: `actualizar-ramas-ambientes`, y `crear-pr` para abrir los PR de cada ambiente; `crear-pr` llama a
    `registrar-prs`.
 3. `pr-reviewer` sobre el PR propio antes de pedir review; quien revisa usa `revisar-prs-hoja`. Cada vuelta de
    comentarios atendidos se vuelve a anotar con `registrar-prs`.
-4. Verificación en DEV y QA con los pasos "Cómo verificarlo". `seguimiento` mueve el cambio de etapa, y la persona
-   marca "probado en QA".
+4. Verificación en DEV y QA con los pasos "Cómo verificarlo"; si falla, el cambio regresa a la etapa 4.
+   `seguimiento` mueve el cambio de etapa, y la persona marca "probado en QA".
 5. Merge a producción. `pendientes-pro` dice qué se va en el despliegue; una persona lo aprueba y lo lanza (control 3).
 6. Ya desplegado: verificación con el monitoreo del servicio, `registrar-despliegues-pro` y, en el tablero, la
    persona marca "verificado".
