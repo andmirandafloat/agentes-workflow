@@ -138,11 +138,11 @@ flowchart TD
 | Especificar | 3 | Diseñar | API, datos, mensajería, integración, seguridad; lógica de riesgo alto | Contrato, modelo de datos y migración, límite de la transacción, idempotencia y concurrencia, modos de fallo con su detección y recuperación (`incident-thinker`), observabilidad y vuelta atrás. STRIDE breve si toca autenticación, datos personales o red | Diseño breve en el PR o en el ADR |
 | | | **Control 1** | | Una persona aprueba ficha, especificación, ADR y diseño. En Claude Code estas etapas van en modo plan: el agente no puede editar hasta la aprobación | |
 | Probar | 4 | Implementar | Todo | Primero las pruebas derivadas de la especificación, que fallan por la razón correcta. En riesgo alto las escribe un subagente que solo ve la especificación y las firmas públicas (anexo C.8), y una persona las aprueba. Después, el implementador no las cambia: si hace falta tocarlas, se detiene, y la persona aprueba ese cambio en el diff. Después, el código mínimo que las pasa, con los principios de la sección 7. Un commit por cambio lógico, con sus pruebas | Rama con commits pequeños |
-| Probar | 5 | Verificar | Todo | Pruebas unitarias y de integración, cobertura sin exclusiones nuevas y análisis estático. Cobertura: el umbral que exige el build donde lo mide, y 90 % sobre las líneas nuevas o modificadas del diff (o del archivo completo si es nuevo). Donde no hay reporte, o el código está excluido, la evidencia lista qué pruebas cubren cada función tocada: la exclusión no exime de probar. Se pega la salida real. Al cerrar, contrasta el diff real contra la ficha: si el tipo o el riesgo suben, completa los controles de la ruta nueva (incluido diseño y pruebas a ciegas si subió a riesgo alto) antes de pasar a Atacar | Evidencia de comandos y ficha confirmada |
+| Probar | 5 | Verificar | Todo | Pruebas unitarias y de integración, cobertura sin exclusiones nuevas y análisis estático. Cobertura: el umbral que exige el build donde lo mide, y 90 % sobre las líneas nuevas o modificadas del diff (o del archivo completo si es nuevo); si el reporte del repo no filtra por diff, la evidencia muestra que las líneas y funciones nuevas o modificadas quedan cubiertas sin penalizar lo heredado del archivo. Donde no hay reporte, o el código está excluido, la evidencia lista qué pruebas cubren cada función tocada: la exclusión no exime de probar. Se pega la salida real. Al cerrar, contrasta el diff real contra la ficha: si el tipo o el riesgo suben, completa los controles de la ruta nueva (incluido diseño y pruebas a ciegas si subió a riesgo alto) antes de pasar a Atacar | Evidencia de comandos y ficha confirmada |
 | Probar | 6 | Atacar | Según sección 4 | Las técnicas de prueba de la sección 5. En riesgo alto, propiedades y fuzzing de API (`C.4` y `C.5`) corren en un subagente con contexto nuevo. Cada contraejemplo queda como caso fijo | Pruebas nuevas |
 | Revisar | 7 | Revisar | Riesgo medio y alto; en riesgo bajo basta `/code-review` o `pr-reviewer` | Revisión adversarial con juez (sección 5.1). Se corrige después de tener la lista, un commit por fallo. Al corregir, siempre corre la etapa 5 (`Verificar`); solo se repite revisión adversarial sobre el diff del arreglo en riesgo alto o cambios de estructura/flujo. `pr-reviewer` no la sustituye: no reproduce cada hallazgo con una prueba | Tabla de hallazgos aceptados y rechazados |
 | Asegurar | 8 | Asegurar | Según sección 4 | Seguridad (`security-reviewer`), esquema y migración (`schema-reviewer`, `review-migration`), consultas (`hunt-n-plus-one`, `explain-this-query`). En todo cambio: dependencias nuevas verificadas y diff sin secretos. Si hay hallazgos bloqueantes, regresa a la etapa 4 antes del control 2 | Hallazgos resueltos o con seguimiento |
-| | | **Control 2** | | Se actualizan ramas locales de ambiente (`actualizar-ramas-ambientes`), se abren los PR que pida el flujo del equipo (`crear-pr`) y se anotan en la hoja de control (`registrar-prs`). El PR que llega a producción lleva la descripción completa del anexo B, y los de otros ambientes la enlazan. Una persona revisa ese PR (y aprueba los PR de DEV y QA para habilitar la etapa 9), con un segundo revisor de IA como segunda lectura (`pr-reviewer`, o `revisar-prs-hoja` para los PR pendientes del equipo). Revisa lo que el agente no puede verificar de sí mismo: que la ficha coincida con el diff real (si no, regresa a reclasificar y completar controles), la intención, el diff de las pruebas (aserciones borradas, pruebas desactivadas con `@Disabled`, `t.Skip`, `@pytest.mark.skip`, `#[ignore]` o `it.skip`, exclusiones de cobertura), los hallazgos rechazados, los riesgos abiertos y la vuelta atrás. Vuelve a correr al menos un comando de la evidencia. Si hay ADR, quien autoriza lo pasa a `aceptada` al aprobar los cambios antes de cerrar las ramas de ambiente y el merge a producción (en un commit `docs:` previo al último cherry-pick hacia DEV/QA, sin tocar código ni pruebas) | PRs aprobados |
+| | | **Control 2** | | Se actualizan ramas locales de ambiente (`actualizar-ramas-ambientes`), se abren los PR que pida el flujo del equipo (`crear-pr`) y se anotan en la hoja de control (`registrar-prs`). El PR que llega a producción lleva la descripción completa del anexo B, y los de otros ambientes la enlazan. Una persona revisa ese PR (y aprueba los PR de DEV y QA para habilitar la etapa 9), con un segundo revisor de IA como segunda lectura (`pr-reviewer`, o `revisar-prs-hoja` para los PR pendientes del equipo). Revisa lo que el agente no puede verificar de sí mismo: que la ficha coincida con el diff real (si no, regresa a reclasificar y completar controles), la intención, el diff de las pruebas (aserciones borradas, pruebas desactivadas con `@Disabled`, `t.Skip`, `@pytest.mark.skip`, `#[ignore]` o `it.skip`, exclusiones de cobertura), los hallazgos rechazados, los riesgos abiertos y la vuelta atrás. Vuelve a correr al menos un comando de la evidencia. Si hay ADR, quien autoriza lo pasa a `aceptada` al cerrar los comentarios de revisión y antes de la aprobación final en GitHub (en un commit `docs:` previo al último cherry-pick hacia DEV/QA, sin tocar código ni pruebas, para que la aprobación recaiga sobre ese commit y no se invalide) | PRs aprobados |
 | Operar | 9 | Entregar | Todo | Merge de los PRs aprobados y promoción por los ambientes del equipo (por ejemplo DEV y QA), verificando cada uno con los pasos "Cómo verificarlo" del anexo B. Si la verificación falla en DEV o QA, el cambio regresa a la etapa 4. Después, merge a producción; `pendientes-pro` dice qué está mergeado y sin desplegar, y qué se iría en el mismo despliegue. Ya desplegado, verificación con el monitoreo del servicio comparando contra el día anterior, y registro del despliegue (`registrar-despliegues-pro`) | **Control 3:** el despliegue a PRO lo aprueba una persona; el agente nunca lo lanza |
 | Operar | 10 | Cerrar | Todo salvo trivial | ADR enlazado en el ticket o issue; documentos y diagramas al día; huecos sin corregir quedan como `PENDING:` con su ticket o issue; lo que falló dos veces se vuelve regla (regla 13). El tablero de cambios (`seguimiento`) refleja la etapa; las validaciones humanas las marca una persona | Seguimiento del ADR |
 
@@ -160,7 +160,7 @@ aplique.
 | Revisores | Subagentes en contexto nuevo u otro modelo | Buscan fallos. No corrigen ni aprueban |
 | Juez | Un subagente en contexto nuevo (anexo C.3), nunca la sesión que implementó | Reproduce cada hallazgo y decide |
 | Quien revisa el PR | Otra persona del equipo | Control 2. Lee siempre los hallazgos rechazados y los riesgos abiertos, en todo riesgo |
-| Quien autoriza el ADR | Liderazgo técnico o arquitectura; mientras no se nombre, quien revisa el PR | Pasa el ADR de propuesta a aceptada al aprobar los cambios en el control 2, antes de cerrar las ramas de ambiente y del merge a producción (sección 6), y firma las excepciones de riesgo alto |
+| Quien autoriza el ADR | Liderazgo técnico o arquitectura; mientras no se nombre, quien revisa el PR | Pasa el ADR de propuesta a aceptada al cerrar la revisión en el control 2, antes de la aprobación final y del último cherry-pick hacia DEV/QA (sección 6), y firma las excepciones de riesgo alto |
 | Quien aprueba el despliegue | Quien aprueba producción en la plataforma de CI/CD | Control 3 |
 
 **Terminado** significa:
@@ -988,9 +988,9 @@ salvo los dos casos que la columna derecha nombra con su condición.
    no se inventan alternativas para llenar la tabla.
 3. Un revisor en contexto nuevo ataca la decisión (anexo C.7).
 4. Queda en propuesta mientras no haya código de la solución. Quien autoriza lo pasa a aceptada al
-   aprobar los cambios, antes de cerrar las ramas de ambiente y del merge a producción (en un commit
-   `docs:` previo al último cherry-pick hacia DEV/QA, para no invalidar aprobaciones ni desincronizar
-   ambientes).
+   cerrar los comentarios de revisión y antes de la aprobación final en GitHub (en un commit `docs:`
+   previo al último cherry-pick hacia DEV/QA, para que la aprobación recaiga ya sobre ese commit y no
+   se invalide ni se desincronicen ambientes).
 5. Va en la misma rama que el cambio, como commit `docs:` propio, y el PR lo enlaza.
 
 **Cómo lo usa un agente**
@@ -1412,6 +1412,8 @@ No corrijas el código y no cambies pruebas existentes. Entrega esta tabla:
 
 ### C.4 Propiedades
 
+En riesgo alto, ejecútalo en un subagente en contexto nuevo (sin ver la implementación).
+
 ```text
 Para <clase, módulo o función>, propón propiedades a partir de la especificación, los tipos,
 la documentación del código y cómo se usa. No leas la implementación para ver qué devuelve.
@@ -1431,6 +1433,9 @@ No arregles el código todavía.
 ```
 
 ### C.5 Fuzzing de API, mensajes y parsers
+
+En riesgo alto, ejecútalo en un subagente en contexto nuevo (sin ver la implementación; solo contrato,
+rutas o esquema).
 
 ```text
 Objetivo: <método y ruta | manejador del mensaje <nombre> | parser <nombre>>.
@@ -1601,8 +1606,9 @@ revisores, ids de las hojas, repos), como dice el README de la carpeta. Asumen r
    `registrar-prs`.
 3. `pr-reviewer` sobre el PR propio antes de pedir review; quien revisa usa `revisar-prs-hoja`. Cada vuelta de
    comentarios atendidos se vuelve a anotar con `registrar-prs`.
-4. Verificación en DEV y QA con los pasos "Cómo verificarlo"; si falla, el cambio regresa a la etapa 4.
-   `seguimiento` mueve el cambio de etapa, y la persona marca "probado en QA".
+4. Merge de los PRs aprobados a DEV y QA, y verificación en cada ambiente con los pasos "Cómo
+   verificarlo"; si falla, el cambio regresa a la etapa 4. `seguimiento` mueve el cambio de etapa, y
+   la persona marca "probado en QA".
 5. Merge a producción. `pendientes-pro` dice qué se va en el despliegue; una persona lo aprueba y lo lanza (control 3).
 6. Ya desplegado: verificación con el monitoreo del servicio, `registrar-despliegues-pro` y, en el tablero, la
    persona marca "verificado".
