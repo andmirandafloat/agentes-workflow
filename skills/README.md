@@ -12,7 +12,7 @@ están aquí.
 
 | Skill | Etapa o control | Qué hace | Archivos |
 | --- | --- | --- | --- |
-| [`actualizar-ramas-ambientes`](actualizar-ramas-ambientes/SKILL.md) | 9 Entregar, antes de armar las ramas por ambiente | Pone las ramas de ambiente locales en el commit de `origin`, solo con fast-forward | `SKILL.md`, `actualizar-ramas.sh` |
+| [`actualizar-ramas-ambientes`](actualizar-ramas-ambientes/SKILL.md) | Control 2, antes de `crear-pr` | Pone las ramas de ambiente locales en el commit de `origin`, solo con fast-forward | `SKILL.md`, `actualizar-ramas.sh` |
 | [`crear-pr`](crear-pr/SKILL.md) | Control 2 | Abre los PR del flujo de ramas: una rama por ambiente con cherry-pick de los commits propios; pide review y no firma como IA | `SKILL.md` |
 | [`pr-reviewer`](pr-reviewer/SKILL.md) | Control 2, segunda lectura de IA; `/code-review` en riesgo bajo | Review de un PR con un subagente; verifica los 🔴 y publica solo con confirmación | `SKILL.md` |
 | [`revisar-prs-hoja`](revisar-prs-hoja/SKILL.md) | Control 2, del lado de quien revisa | `pr-reviewer` en lote sobre los PR del equipo pendientes en la hoja de control, con 2ª vuelta | `SKILL.md` |
