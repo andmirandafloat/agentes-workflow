@@ -1,6 +1,6 @@
 # Plan de desarrollo de software con agentes
 
-Versión 1.3 · 09-dic-2026
+Versión 1.4 · 10-dic-2026
 
 Guía para llevar un cambio hecho con un agente de IA desde el pedido hasta producción, en
 aplicaciones back (Java, Go, Python, Rust, Node y otros) y front (JavaScript, TypeScript y sus
@@ -20,7 +20,9 @@ Con Claude Code se arranca con el prompt del anexo C.1. Cada repo registra en su
 controles puede ejecutar hoy (sección 8). Cuando un control obligatorio no se puede correr, decide la
 regla de "Controles que el repo no puede correr" de la sección 2. El anexo D da las herramientas y los
 comandos de cada stack. El anexo E dice qué skills del equipo, guardadas en la carpeta `skills/` de este repo,
-apoyan cada etapa desde que el cambio tiene commits hasta que se cierra.
+apoyan cada etapa desde que el cambio tiene commits hasta que se cierra. El anexo F dice cómo se migra
+un sistema heredado, y el anexo G, a qué práctica de NIST SSDF y a qué sección de OWASP ASVS corresponde
+cada etapa, control y técnica.
 
 ## Por qué
 
@@ -54,10 +56,11 @@ intención o algo no se puede deshacer; un agente que no vio cómo se escribió 
 quien lo escribió. Las reglas salen de ese orden.
 
 1. **La fuente de verdad no es el código.** Las pruebas salen de la especificación (criterios de
-   aceptación e invariantes), nunca de leer la implementación para ver qué devuelve. Hay dos
+   aceptación e invariantes), nunca de leer la implementación para ver qué devuelve. Hay tres
    excepciones, que fijan a propósito lo que el código hace hoy y lo dicen en su nombre: la prueba
-   de caracterización antes de un refactor y la prueba `PENDING:` de un hueco que se deja para
-   después.
+   de caracterización antes de un refactor, la prueba `PENDING:` de un hueco que se deja para
+   después, y en una migración, la caracterización del sistema heredado, que es la especificación de
+   lo que se muda (anexo F).
 2. **Quien escribe no se revisa.** Revisa un agente en contexto nuevo, y mejor si es otro modelo u
    otro proveedor. Recibe la especificación, el diff, las reglas del repo y los ADR vigentes; nunca
    la conversación ni las explicaciones de quien implementó.
@@ -178,6 +181,9 @@ ejemplo concurrencia o constraints sin base real (sección 8). El control no se 
 | Bajo o medio | El PR lo pone en "Riesgos abiertos" con su razón | Quien revisa el PR, en el control 2 |
 | Alto | Además, un control compensatorio escrito en el PR y un ticket o issue para cerrar la brecha. Compensatorios: revisión adversarial con la lente de concurrencia y fallos parciales; prueba en QA con peticiones simultáneas reales; consulta de conciliación después del despliegue; flag para apagarlo | Quien autoriza el ADR, con su firma en el PR. Sin firma no hay merge a producción |
 
+Una excepción: en el corte de una migración (tipo MIG) de riesgo alto con dinero, la concurrencia contra
+base real no admite firma ni compensatorio (anexo F.8).
+
 **Vía de urgencia.** Vale cuando hay un incidente abierto en PRO, declarado por quien lo atiende.
 
 | Se mantiene | Se pospone, con plazo de 2 días hábiles | No se salta |
@@ -202,6 +208,7 @@ repo anota en su `AGENTS.md` las suyas.
 | INT | Integración con otro sistema | Clientes HTTP, SDK o adaptadores hacia afuera (`external/`, `client/`, `adapters/`) | Cliente hacia una pasarela de pagos, un proveedor de identidad o un ERP |
 | PAR | Parsers y archivos | Lectura o escritura de CSV, XML, Excel, PDF o formatos binarios | CSV de un proveedor, XML/SOAP, reportes en Excel |
 | SEG | Seguridad | Autenticación y autorización, middlewares y filtros, configuración de seguridad, cifrado, enmascarado, manejo de secretos | Login, permisos, cifrado, enmascarado, CORS |
+| MIG | Migración de un sistema heredado: una funcionalidad pasa de un sistema en producción a uno nuevo que convive con él | Reglas de la fachada que desvían una ruta del heredado al nuevo (gateway, proxy, ingress); banderas de corte; código nuevo que reimplementa una funcionalidad del heredado; comparadores de respuestas; consultas de conciliación o sincronización entre las dos bases | Mudar un endpoint de un servidor de aplicaciones a un servicio nuevo; reemplazar un job del heredado |
 | REF | Refactor o subida de versión sin cambio de comportamiento | Versión del framework, del runtime o de una librería en `pom.xml`, `build.gradle`, `go.mod`, `pyproject.toml`, `requirements*.txt`, `Cargo.toml` o `package.json`; la especificación dice "mismo comportamiento" | Subir el framework web, reescribir un módulo |
 | FIX | Corrección de un bug | La especificación describe un comportamiento observado que está mal | |
 | PRU | Solo pruebas | El diff solo toca pruebas: `src/test/`, `test/`, `tests/`, `*_test.go`, `test_*.py`, `*.test.ts(x)`, `*.spec.ts`, `__tests__/`, `e2e/`, o módulos `#[cfg(test)]` en Rust | Suite adversarial nueva, prueba que faltaba |
@@ -219,10 +226,14 @@ Tres términos que se confunden:
   masivos, carga de una base a otra).
 - **Subida de versión:** cambia la versión de un framework, del runtime o de una librería.
 
+Y uno que se confunde con los tres: **migración de sistema** (MIG) es mudar funcionalidad de un
+sistema a otro mientras los dos responden. Suele traer migración de datos, pero no es lo mismo: cada
+corte se clasifica por lo que mueve esa funcionalidad.
+
 | Riesgo | Cumple alguna de estas |
 | --- | --- |
 | **Alto** | Mueve o calcula dinero o saldos. Toca autenticación, autorización, secretos o datos personales. Rompe un contrato que consume otro servicio o el front (quita o cambia un campo, o agrega uno obligatorio al request). Migración de datos. Escrituras concurrentes sobre el mismo registro. No se revierte con un despliegue |
-| **Medio** | Lógica sin dinero. Endpoint, consumidor, cron o integración nuevos. Agrega a un contrato que consume otro servicio sin romperlo (campo opcional). Cambio de esquema sin migración de datos. Consulta sobre una tabla grande (más de un millón de filas; si no se sabe, se pregunta). Subida de versión de un framework o del runtime (JVM, Go, Python, Node, Rust). Afloja un control (quita una validación, una regla de lint o de análisis de un hook, un umbral). Un diff de más de unas 400 líneas de código de producción (salvo archivos generados, DTOs planos o catálogos repetitivos): primero se intenta partir en el control 1; si no se puede partir, sube a riesgo medio |
+| **Medio** | Lógica sin dinero. Endpoint, consumidor, cron o integración nuevos. Agrega a un contrato que consume otro servicio sin romperlo (campo opcional). Cambio de esquema sin migración de datos. Consulta sobre una tabla grande (más de un millón de filas; si no se sabe, se pregunta). Subida de versión de un framework o del runtime (JVM, Go, Python, Node, Rust). Corte de una funcionalidad de un sistema heredado (MIG), aunque no toque dinero ni datos personales. Afloja un control (quita una validación, una regla de lint o de análisis de un hook, un umbral). Un diff de más de unas 400 líneas de código de producción (salvo archivos generados, DTOs planos o catálogos repetitivos): primero se intenta partir en el control 1; si no se puede partir, sube a riesgo medio |
 | **Bajo** | Lo demás |
 
 Tres reglas para asignarlo:
@@ -264,6 +275,7 @@ por ruta: cuando un repo las tenga, corren en todo build.
 | CFG | Diff de lo que se va a aplicar y plan de vuelta atrás. Si llega a un ambiente: qué configuración cambia y verificación posterior con el monitoreo. Si agrega una dependencia: regla 12. Si afloja un control: por qué y con qué se compensa | |
 | UI | Pasos de "Cómo verificarlo" en el anexo B, con lo que se ve en pantalla y lo que manda al backend, ejecutados en DEV o QA. Contrato con el backend o BFF: los campos que la pantalla usa existen en la respuesta. Pruebas de componente sobre lo nuevo cuando el repo tenga runner. Estado de error controlado: con el backend fallando, la pantalla muestra un mensaje sin detalle técnico (sección 5.16) | E2E de los flujos críticos. Accesibilidad automática. Propiedades sobre lógica pura (formatos, validaciones, cálculos). **Tests autorreparables** solo con la política de la sección 5.15 |
 | IA | **Evals** con rúbrica y muestra revisada a mano (anexo C.9) para cambios de comportamiento en prompts, skills, subagentes o modelos; actualizar comandos o tablas de capacidades en `AGENTS.md` no los requiere. **Red teaming** si lee contenido externo o tiene herramientas. Diferenciales al cambiar de modelo o de prompt. Aplica también a los prompts del anexo C | Metamórficos |
+| MIG | Por corte, lo del anexo F: fila del inventario; **caracterización** del heredado antes de mudar (F.1); contrato idéntico, con diff contra la caracterización; sombra con comparación de respuestas (F.5); bandera `off`, `log`, `enforce` con vuelta atrás probada en QA (F.4); canary con criterios escritos (F.6); conciliación después de cada escalón que escribe (F.7); concurrencia contra base real si escribe sobre un registro compartido, **sin excepción en riesgo alto con dinero** (F.8). Más los controles de los demás tipos que toque la funcionalidad | Mutación sobre el heredado antes de caracterizar, para saber si la red sirve. Carga con el volumen del heredado |
 | TRV | Solo la revisión humana del diff | |
 
 **Ejemplo de riesgo alto.** "Agregar un endpoint para cancelar un retiro en un servicio de saldos" es
@@ -974,7 +986,7 @@ salvo los dos casos que la columna derecha nombra con su condición.
 | Manejo de fallos, idempotencia o concurrencia | Cambio de texto |
 | Cambio de seguridad que cambia una política: quién puede, qué se cifra, qué se enmascara | Parche de seguridad de una dependencia, sin cambio de política |
 | Tecnología o dependencia nueva, de producción o de pruebas | Algo ya cubierto por un ADR vigente: se enlaza |
-| Migración de datos, o subida de versión del framework, del runtime o de una librería central (mayor o menor) | Subida de parche de una dependencia |
+| Migración de un sistema heredado (anexo F), migración de datos, o subida de versión del framework, del runtime o de una librería central (mayor o menor) | Subida de parche de una dependencia |
 | Estrategia de pruebas de un repo | |
 | Decisión tomada tras un incidente | |
 | Un bug cuyo arreglo elige entre alternativas | |
@@ -1201,7 +1213,8 @@ en esos dos repos, y lo cierra quien autoriza este proceso. Mide:
 - defectos que llegan a QA y a PRO, comparados con las seis semanas anteriores en esos repos;
 - vueltas de review por PR;
 - veces que se usa la vía de urgencia o se difieren fallos como `PENDING:` (señal de fricción en la ruta);
-- tiempo de agente y de persona por PR.
+- tiempo de agente y de persona por PR;
+- las cinco métricas de entrega de DORA, contra un periodo anterior de la misma duración (anexo G.5).
 
 Al cerrar, un control se saca de la ruta si no encontró nada propio, es decir, ningún hallazgo
 aceptado que otro control de la ruta no haya encontrado. La excepción son los controles de fallos
@@ -1269,7 +1282,7 @@ Todo va en la descripción del PR que llega a producción. Si el flujo tiene PR 
 ```markdown
 ## Ficha del cambio
 - **Pedido:** <ticket, issue o frase>
-- **Tipo:** <API, LOG, DAT, MSG, INT, PAR, SEG, REF, FIX, PRU, CFG, UI, IA o TRV; pueden ser varios>
+- **Tipo:** <API, LOG, DAT, MSG, INT, PAR, SEG, MIG, REF, FIX, PRU, CFG, UI, IA o TRV; pueden ser varios>
 - **Riesgo:** <alto, medio o bajo> — <el hecho del diff que lo justifica>
 - **ADR:** <sí, con título y enlace | no, porque …>
 - **Controles de la ruta:** <lista>
@@ -1616,6 +1629,336 @@ revisores, ids de las hojas, repos), como dice el README de la carpeta. Asumen r
 Estas skills son prompts en producción: cambiarlas es un cambio de tipo IA, con evals (sección 5.13), y las que leen
 hojas, tableros o PR siguen la regla 6.
 
+## Anexo F. Migración de un sistema heredado
+
+Aplica al tipo MIG (sección 3): una funcionalidad pasa de un sistema que está en producción a uno
+nuevo (otra plataforma, otro lenguaje, otro runtime u otro servidor de aplicaciones) y los dos conviven
+mientras dura la migración. No es un REF: un refactor cambia el código dentro del mismo sistema; una
+migración mueve tráfico y datos entre dos sistemas que responden al mismo tiempo. El ADR de la migración
+(sección 6) fija la estrategia, el orden de los cortes y los criterios para avanzar; un corte solo lleva
+ADR propio si decide algo que ese ADR no cubre.
+
+### F.1 El comportamiento heredado es la especificación
+
+En una migración, lo que el sistema heredado hace hoy es lo que sus consumidores esperan, incluido lo
+que nadie documentó: códigos de error, formatos, redondeos, orden de los resultados, encabezados. Por
+eso la regla 1 tiene aquí una **tercera excepción**: las pruebas de caracterización del heredado son la
+especificación de la funcionalidad que se muda, y se escriben leyendo su comportamiento, no un
+documento.
+
+Una prueba de caracterización descubre comportamiento que nadie sabía que existía, y no dice si es
+correcto. Cada diferencia entre el heredado y el sistema nuevo se clasifica:
+
+| Diferencia | Qué se hace | Quién decide |
+| --- | --- | --- |
+| El nuevo no reproduce lo que hace el heredado | Bug del nuevo: se corrige | El juez, con la prueba de caracterización que falla |
+| El heredado tiene un error y sus consumidores dependen de él | Se conserva igual en el nuevo y queda como `PENDING:` con su ticket o issue | Quien conduce |
+| El heredado tiene un error y se corrige en el nuevo | Criterio de aceptación nuevo; la prueba de caracterización se cambia en el diff y se aprueba; ADR si cambia algo que un consumidor nota | Quien conduce, y quien autoriza el ADR si lo hay |
+| El nuevo no reproduce algo que nadie usa | Va al inventario como retiro (F.2) | Quien conduce, con la evidencia de uso |
+
+El agente nunca decide que una diferencia es un error del heredado. Si no hay una regla escrita que lo
+diga, es una pregunta abierta para quien conduce (sección 5.1).
+
+### F.2 Inventario: qué se muda y qué se retira
+
+Antes del primer corte, una fila por funcionalidad (endpoint, job, pantalla, integración, reporte):
+
+| Funcionalidad | Consumidores | Datos que lee y escribe | Destino | Riesgo | Estado del corte |
+| --- | --- | --- | --- | --- | --- |
+| `<GET /pedidos/{id}>` | `<quién la llama, medido en el tráfico>` | `<tablas, colas, archivos>` | se muda, se retira o se queda por ahora | medio o alto (sección 3); bajo solo para un retiro sin tráfico | `off`, `log`, `enforce` o retirada |
+
+- **Los consumidores se miden, no se suponen.** Salen del tráfico o de los logs de una ventana que
+  incluya los procesos de baja frecuencia (cierres de mes, cargas nocturnas, temporadas).
+- **Retirar es una decisión con evidencia.** Una funcionalidad sin uso medido en esa ventana se
+  propone para retiro; no se muda "por paridad". Antes de apagarla se avisa a sus consumidores
+  conocidos, y la fachada responde con un error explícito, no con un 404 genérico.
+- **El inventario vive en el repo** del sistema nuevo, junto al ADR de la migración, y cada PR de
+  corte actualiza su fila.
+
+### F.3 Fachada y cortes por funcionalidad (Strangler Fig)
+
+Una fachada (gateway, proxy o enrutador) se pone delante del heredado y decide, funcionalidad por
+funcionalidad, cuál de los dos sistemas atiende. Se muda una funcionalidad a la vez, con un PR por
+corte. El heredado se apaga cuando ya no le queda tráfico, no en una fecha. La fachada es arquitectura
+de transición: se planea también cómo se quita al final.
+
+- **Contrato idéntico.** La fachada no cambia lo que ve el consumidor: misma ruta, mismos códigos,
+  mismo formato de error. El contrato del heredado suele no estar escrito; la caracterización lo fija,
+  y el diff de contrato (sección 5.8) se hace contra ella. La única salvedad es una diferencia
+  clasificada en F.1 con ADR, que además es un cambio de contrato (sección 5.8) y se clasifica como tal.
+- **Sin efectos dobles hacia afuera.** Mientras los dos sistemas conviven, una operación con efecto
+  fuera de los dos sistemas (cobrar, mandar un mensaje, llamar a otro sistema) la hace uno solo. La
+  fachada lo garantiza por funcionalidad, no por convención. Escribir en la base propia de cada
+  sistema sí puede hacerse en los dos (F.4 y F.5).
+
+### F.4 Bandera por funcionalidad: `off`, `log`, `enforce`
+
+Cada funcionalidad tiene una bandera con tres estados, que se cambia sin desplegar:
+
+| Estado | Quién responde | Qué hace el sistema nuevo | Para pasar al siguiente |
+| --- | --- | --- | --- |
+| `off` | El heredado | No recibe tráfico | Caracterización en verde contra el nuevo, en local y en QA |
+| `log` | El heredado | Recibe una copia de la entrada, en sombra; su respuesta se compara con la del heredado y la diferencia se registra. No responde y no produce efectos hacia afuera | Diferencias en cero, o todas clasificadas (F.1), durante la ventana que fija el ADR |
+| `enforce` | El nuevo, por canary (F.6) | Responde; el heredado queda listo para volver | Métricas del canary sin empeorar contra el heredado y conciliación en cero (F.7) en cada escalón |
+
+```mermaid
+flowchart LR
+    A["Inventario<br/>F.2"] --> B["Caracterizar<br/>el heredado"]
+    B --> C(["off"])
+    C --> D(["log<br/>sombra y comparación"])
+    D --> E{"Diferencias<br/>sin clasificar?"}
+    E -->|"sí"| F["Clasificar<br/>F.1"]
+    F --> D
+    E -->|"no"| G(["enforce<br/>canary por escalones"])
+    G --> H{"Métricas o<br/>conciliación fallan?"}
+    H -->|"sí"| D
+    H -->|"no"| I["100 %<br/>y conciliación final"]
+    I --> J["Retirar del heredado"]
+```
+
+- **Vuelta atrás.** Regresar la bandera al estado anterior, sin despliegue. Se prueba en QA antes del
+  primer `enforce` en PRO.
+- **Escrituras.** Si el nuevo ya escribió cuando se regresa la bandera, el heredado tiene que ver esos
+  datos (escritura en los dos o sincronización hacia atrás). Si no los ve, el corte no se revierte con
+  un despliegue: es riesgo alto (sección 3) y la vuelta atrás escrita en el PR dice cómo se recuperan
+  esos datos.
+- **Quién mueve la bandera.** En PRO, una persona, en cada escalón (regla 9). El agente prepara el
+  cambio y la verificación, nunca la mueve.
+
+### F.5 Ejecución en paralelo y tráfico en sombra
+
+En `log`, la misma entrada pasa por los dos sistemas y se comparan las salidas. Es la técnica de
+diferenciales (sección 5.10) con tráfico real. Scientist, de GitHub, es la referencia del patrón
+dentro de un mismo proceso: el código viejo es el control, el nuevo el candidato; los dos corren con la
+misma entrada, siempre se devuelve el resultado del control y se publican las diferencias. Entre dos
+sistemas, la fachada hace lo mismo copiando la petición. Está escrito en Ruby; su README lista implementaciones en otros lenguajes, que
+entran con la regla 12. Un comparador propio en la fachada sirve igual.
+
+- **La comparación es determinista.** La hace código, no un modelo. Los campos que se ignoran (marcas
+  de tiempo, identificadores generados) van en una lista en el repo; agregar uno es aflojar un control
+  (sección 3) y se revisa en el control 2.
+- **Funcionalidades con escritura.** En sombra no se escribe en la base del heredado ni se llama a
+  otros sistemas. Se comparan en lectura después de escribir en los dos lados, como hace Scientist, o
+  se corre el candidato contra una copia. Si no hay cómo, la funcionalidad pasa a `enforce` sin sombra,
+  con escalones más chicos y conciliación más seguida, y la falta de sombra va en "Riesgos abiertos".
+- **Datos personales.** El registro de diferencias no guarda el valor completo de un dato personal ni
+  de un secreto (regla 11): guarda el campo, la llave y un resumen.
+
+### F.6 Despliegue progresivo (canary) por funcionalidad
+
+En `enforce`, el tráfico pasa al nuevo por escalones, por ejemplo 1 %, 10 %, 50 % y 100 %, con una
+ventana fija en cada uno.
+
+- **Criterios escritos antes del primer escalón,** en el PR del corte: tasa de errores, latencia
+  (p95 y p99), y una métrica de negocio de la funcionalidad (pedidos creados, pagos aplicados). Se
+  comparan contra el heredado en la misma ventana, no contra un umbral fijo.
+- **Avanzar y regresar.** Si un criterio empeora, la bandera regresa al escalón anterior o a `log`, y
+  el corte vuelve a la etapa 4 con la diferencia como caso fijo.
+- **Al 100 %,** el heredado sigue listo para volver, con los datos al día (F.4), durante la ventana
+  que fije el ADR; después se retira su código para esa funcionalidad.
+
+### F.7 Conciliación después de cada corte
+
+Después de cada escalón que escribe, una consulta de solo lectura compara conteos y sumas por llave
+entre el heredado y el nuevo (sección 5.10, paso 3). Se corre al terminar el escalón, al día siguiente
+y después del primer ciclo de negocio completo (un cierre, un corte de caja, una carga nocturna).
+
+- **La consulta se versiona** con el corte y su resultado va en el PR o en el ticket del corte.
+- **Una diferencia es un incidente**, no un ajuste: se detiene el avance, se busca la causa y se
+  corrige con su propia ruta. Ningún dato se ajusta a mano sin un cambio que lo registre.
+- **Resultado desconocido no es fallo** (sección 7): un movimiento pendiente entre los dos sistemas se
+  concilia, no se marca como fallido ni se repite.
+
+### F.8 Concurrencia contra una base real
+
+El heredado suele apoyarse en garantías de su plataforma que el sistema nuevo no tiene: transacciones
+que maneja el contenedor, sesiones con afinidad a un nodo, una sola instancia de un job, bloqueos en
+memoria. Al mudar, cambia el modelo de concurrencia aunque el código haga lo mismo.
+
+- **Prueba obligatoria** en toda funcionalidad que escribe sobre un registro compartido: la de la
+  sección 5.6, contra el motor de base real, con el número de réplicas que va a tener el nuevo.
+- **Sin excepción en riesgo alto con dinero.** Aquí no aplica "Controles que el repo no puede correr"
+  (sección 2): si el repo no tiene base real, el corte no pasa a `enforce` hasta tenerla. Ni la firma
+  de quien autoriza el ADR ni un compensatorio lo sustituyen. La diferencia con un cambio normal de
+  riesgo alto (ejemplo de la sección 4) es que en un corte el modelo de concurrencia cambia siempre,
+  porque desaparecen las garantías de la plataforma heredada; un cambio normal hereda las del sistema
+  donde ya corre.
+- **Jobs y crons.** Si el heredado corría una sola instancia, el nuevo demuestra que dos ejecuciones
+  simultáneas no duplican el efecto.
+
+### F.9 Qué lleva el PR de un corte
+
+Además del anexo B, el PR de cada corte agrega:
+
+```markdown
+## Corte
+- **Funcionalidad:** <fila del inventario>
+- **Estado de la bandera:** <de qué estado a qué estado; escalón del canary>
+- **Caracterización:** <prueba o carpeta, y cuántos casos>
+- **Diferencias encontradas:** <cuántas, y cómo se clasificó cada una (F.1)>
+- **Criterios del canary:** <métricas, ventana por escalón y contra qué se comparan>
+- **Conciliación:** <consulta versionada y resultado de cada corrida>
+- **Vuelta atrás:** <bandera; y si el nuevo ya escribió, cómo ve el heredado esos datos>
+```
+
+## Anexo G. Correspondencia con estándares
+
+Esta guía no es una implementación certificada de ningún estándar. La correspondencia dice qué práctica
+o requisito cubre cada pieza, para que una auditoría o un área de seguridad la lea en sus términos, y
+qué queda fuera. Versiones revisadas el 10-dic-2026:
+
+| Estándar | Versión | Cómo se cita |
+| --- | --- | --- |
+| NIST SP 800-218, Secure Software Development Framework (SSDF) | Versión 1.1, febrero de 2022. La versión 1.2 (SP 800-218 Rev. 1) está en borrador público inicial desde el 17-dic-2025, sin versión final | Práctica (`PW.8`) o tarea (`PW.8.2`) |
+| NIST SP 800-218A, Secure Software Development Practices for Generative AI and Dual-Use Foundation Models: An SSDF Community Profile | Julio de 2024 | Igual que el SSDF, con "218A" |
+| OWASP Application Security Verification Standard (ASVS) | 5.0.0, mayo de 2025 | Las tablas citan la versión 5.0.0 como `V8.2` (sección) o `V8.2.2` (requisito). Fuera de ellas, use `v5.0.0-8.2.2`, el formato que recomienda el estándar |
+
+Dos precisiones antes de las tablas:
+
+- **El SSDF dice qué hacer, no cómo.** Cada fila dice qué técnica o control de la guía da evidencia de
+  esa práctica; no que la práctica quede cumplida solo con eso.
+- **SP 800-218A no trata el código escrito por agentes.** Dice explícitamente que no distingue entre
+  código escrito por personas y código generado por IA: todo se revisa igual. Su alcance es desarrollar
+  modelos e integrarlos en otro software: aplica al tipo IA cuando el producto tiene un modelo dentro,
+  no a las skills y prompts internos del equipo ni al hecho de que un agente escriba el cambio.
+
+### G.1 Etapas y controles
+
+| Etapa o control | SSDF 1.1 | ASVS 5.0.0 | Nota |
+| --- | --- | --- | --- |
+| 0 Clasificar | `PO.4.1` (criterios para los chequeos de seguridad); `PW.7.1` y `PW.8.1` (decidir qué revisión, análisis y pruebas lleva el software) | | La tabla de riesgo y la ruta por tipo son esa decisión |
+| 1 Especificar | `PO.1.2` (requisitos de seguridad del software) | `V2.1` (documentación de validaciones y reglas de negocio) y la sección de documentación del capítulo, cuando la tiene (por ejemplo `V8.1`, `V13.1`, `V16.1`) | Los invariantes de seguridad ("nunca devuelve el dato completo") son requisitos de `PO.1.2` |
+| 2 Decidir (ADR) | `PW.1.2` (registrar requisitos, riesgos y decisiones de diseño); `PW.2.1` (revisión del diseño por alguien que no lo hizo) | `V15.1` (documentación de arquitectura y codificación segura) | `PW.2.1` lo da el revisor en contexto nuevo que ataca el ADR (anexo C.7) |
+| 3 Diseñar y STRIDE | `PW.1.1` (modelado de amenazas o de superficie de ataque) | `V13.1.3` (documentar timeouts, reintentos y manejo de fallos de cada sistema externo) | |
+| Control 1 | `PO.4.1` (ejemplo 5: registrar aprobaciones, rechazos y excepciones de los chequeos) | | Quien conduce guía el plan: su aprobación no es la revisión independiente de `PW.2.1` |
+| 4 Implementar | `PW.5.1` (prácticas de codificación segura) | `V15.3` (codificación defensiva) y los capítulos que toque el tipo | |
+| 5 Verificar | `PW.7.2` (análisis de código), `PW.8.2` (pruebas), `PO.4.2` (recolectar la evidencia de los chequeos), `PO.3.3` (herramientas que dejan evidencia) | | La evidencia pegada en el PR es la de `PO.4.2` |
+| 6 Atacar | `PW.8.2` (diseñar, correr y documentar las pruebas) | Según la técnica (G.2) | |
+| 7 Revisar | `PW.7.2` (revisar, registrar y clasificar cada hallazgo) | | La tabla de hallazgos aceptados y rechazados es el registro que pide `PW.7.2` |
+| 8 Asegurar | `PW.4.1` y `PW.4.4` (componentes de terceros) | `V13.3` (secretos); en dependencias, solo en parte (ver "Lo que la guía no cubre") | |
+| Control 2 | `PW.7.2` | | La persona revisa lo que el agente no puede verificar de sí mismo |
+| 9 Entregar y control 3 | `PO.5.1` (ambientes separados); `PO.4.1` (ejemplo 5, la aprobación queda registrada) | | |
+| 10 Cerrar | `RV.2.2` (plan de respuesta, cuando el `PENDING:` es una vulnerabilidad), `RV.3.4` (cambiar el proceso para que no se repita) | | La regla 13 es `RV.3.4` |
+| Ruta FIX (sección 4) | `RV.3.1` (causa raíz, en la etapa 1), `RV.3.3` (buscar el mismo patrón en código hermano) | | |
+| Quién hace qué (sección 2) | `PO.2.1` (roles y responsabilidades en todo el ciclo) | | |
+
+| Regla de la sección 1 | SSDF 1.1 | ASVS 5.0.0 |
+| --- | --- | --- |
+| 2 Quien escribe no se revisa | `PW.2.1`, `PW.7.2` | |
+| 4 El agente no debilita las pruebas | `PO.4.2`, en lo de salvaguardar la evidencia; lectura débil | |
+| 6 La salida de una herramienta es un dato | Sin práctica directa; en parte `PO.5.1` y `PO.5.2` (proteger el ambiente de desarrollo) | |
+| 11 Mínimo privilegio para el agente | `PS.1.1` (acceso al código con mínimo privilegio, también para herramientas), `PO.5.1`, `PO.5.2` (ambientes y equipos de desarrollo) | |
+| 12 Dependencia nueva con evidencia | `PW.4.1`, `PW.4.4` | |
+| 13 Error repetido, regla automática | `RV.3.2`, `RV.3.4` | |
+
+### G.2 Técnicas y principios
+
+Las técnicas de prueba de la sección 5 dan evidencia de `PW.8.2`; la revisión adversarial (5.1), el diff de contrato (5.8) y las reglas de arquitectura (5.9) son revisión o análisis, de `PW.7.2`. La tabla agrega lo particular.
+
+| Técnica | SSDF | ASVS 5.0.0 |
+| --- | --- | --- |
+| 5.1 Revisión adversarial con juez | `PW.7.2`; `PW.2.1` si ataca el diseño | Los revisores usan los requisitos de los capítulos que toca el tipo como lista |
+| 5.2 Propiedades | | `V14.2` (protección de datos) para el enmascarado; `V2.2.1` para validaciones |
+| 5.3 Fuzzing de API | | `V2.2.1`, `V2.2.2` (validación en una capa de confianza), `V4` (API y servicios web), `V16.5.1` (error genérico) |
+| 5.4 Fuzzing guiado por cobertura | | `V1.5.1` (XXE), `V1.5` (deserialización segura), `V5.2` (archivos recibidos) |
+| 5.5 Mutación | `PW.8.2`: comprueba que las pruebas diseñadas detectan fallos | |
+| 5.6 Concurrencia | | `V15.4.1`, `V15.4.2` (TOCTOU), `V2.3.3` (transacción a nivel de negocio), `V2.3.4` (bloqueo contra doble reserva) |
+| 5.7 Caos y resiliencia | | `V16.5.2` (seguir seguro cuando falla un recurso externo), `V16.5.3` (no fallar abierto); `V13.1.3` documenta timeouts y reintentos, la prueba es de la guía |
+| 5.8 Contrato | | `V15.3.1` (solo los campos necesarios en la respuesta), `V15.3.3` (asignación masiva) cuando el diff agrega campos |
+| 5.9 Reglas de arquitectura | `PW.5.1`, `PO.3.1` (herramientas en la cadena) | `V11.5.1` (azar criptográfico), cuando la regla es esa |
+| 5.10 Caracterización y diferenciales | | |
+| 5.11 Metamórficos | | |
+| 5.12 Carga y volumen | | `V15.1.3`, `V15.2.2` (funcionalidad que consume muchos recursos) |
+| 5.13 Evals | 218A `PW.8` (incluir los modelos en las pruebas), si el producto tiene un modelo dentro | |
+| 5.14 Red teaming | 218A `PW.8` (red teaming y pruebas adversariales del modelo) y `PW.1.1`, si el producto tiene un modelo dentro | |
+| 5.15 Tests autorreparables | | |
+| 5.16 Pruebas de front | | `V3.2.2` (texto que no se interpreta como HTML), `V3.4.3` (CSP), `V14.3` (datos en el cliente), `V14.2.1` (sin datos sensibles en la URL) |
+
+| Principio de la sección 7 | ASVS 5.0.0 |
+| --- | --- |
+| Leer-validar-escribir protegido | `V15.4.2`, `V2.3.4` |
+| Transacción de negocio completa | `V2.3.3` |
+| Timeouts y reintentos | `V13.1.3`, que pide documentarlos |
+| Entrada rara da un 4xx uniforme, sin traza | `V2.2.1`, `V16.5.1` |
+| Autorización por recurso | `V8.2.2` (IDOR y BOLA) |
+| Consultas parametrizadas, XML sin entidades externas, fórmulas en CSV | `V1.2.4`, `V1.5.1`, `V1.2.10` |
+| Secretos y azar criptográfico | `V13.3.1`, `V11.5.1` |
+| Datos personales fuera de los logs | `V16.2.5`, `V14.2.4` |
+| Límites de peticiones | `V2.4.1`; `V6.3.1` en un login |
+| Sin inyección de HTML en el front | `V3.2.2`, `V3.4.3` |
+| Log estructurado con correlación | `V16.2.1` (metadatos de cada entrada), `V16.2.4` (formato común) |
+
+Dinero en tipo exacto, idempotencia y entrega al menos una vez no tienen requisito en ASVS: son
+correctitud, no verificación de seguridad. Siguen siendo de las diez que se priorizan.
+
+**Lo que la guía no cubre.** Del SSDF quedan fuera: formación por rol (`PO.2.2`), opciones de
+seguridad del compilador y del build (`PW.6`), configuración segura por omisión (`PW.9`), integridad y
+archivo de cada release con su procedencia o SBOM (`PS.2`, `PS.3`) y la política de divulgación de
+vulnerabilidades (`RV.1.3`). No se mapean, porque son de la organización o de la operación: `PO.1.1`,
+`PO.1.3`, `PO.2.3`, `PO.3.2`, `PW.1.3`, `PW.4.2`, `RV.1.1`, `RV.1.2` y `RV.2.1`. De ASVS, en
+dependencias la guía cubre el lockfile y la auditoría de vulnerabilidades (anexo D), pero no los plazos
+de corrección (`V15.1.1`, `V15.2.1`), el inventario tipo SBOM (`V15.1.2`) ni el origen de cada
+dependencia (`V15.2.4`); y nada verifica que el modo de depuración esté apagado en producción
+(`V13.4.2`).
+
+### G.3 ADR y MADR
+
+La plantilla del anexo A se corresponde con las secciones de MADR 4.0.0, con huecos que se listan
+abajo. Quien use herramientas que leen MADR puede usar esta correspondencia:
+
+| Anexo A | MADR 4.0.0 |
+| --- | --- |
+| Línea de metadatos y "Estado de la decisión" | Metadatos opcionales al inicio: `status`, `date`, `decision-makers`, `consulted`, `informed` |
+| Contexto | Context and Problem Statement |
+| Alternativas consideradas | Considered Options. MADR pide además Pros and Cons of the Options (lo bueno y lo malo de cada una, incluida la elegida); el anexo A solo dice por qué se descartó cada una |
+| Decisión | Decision Outcome |
+| Consecuencias | Consequences |
+| Implementación ("Qué hace cumplir la decisión") y Cómo verificarlo | Confirmation |
+| Seguimiento, Cómo se llegó aquí | More Information |
+| | Decision Drivers: el anexo A no tiene dónde ponerlos |
+
+Otras diferencias: MADR numera los archivos (`0001-<título>.md`) y la guía usa el título sin número;
+MADR pone los metadatos en un bloque YAML al inicio, con `consulted` e `informed`, y la guía en una
+línea sin esos dos; MADR anida Consequences y Confirmation dentro de Decision Outcome; y MADR tiene el
+estado `deprecated`, que la guía no usa.
+
+### G.4 Etapas 1 a 3 y Spec Kit
+
+Spec Kit, de GitHub, es una implementación de desarrollo guiado por especificación (spec-driven
+development) para agentes; se revisó la versión 1.5.0 (9-dic-2026), que cambia seguido. Sus comandos
+cubren las etapas 1 a 3, y los últimos, la 4 y la 5. La sintaxis para invocarlos depende del agente.
+
+| Spec Kit | Guía |
+| --- | --- |
+| `constitution`: principios del proyecto | `AGENTS.md` del repo con las reglas de esta guía (fase 2, sección 9) |
+| `specify`: especificación desde el pedido | Etapa 1 |
+| `clarify`: preguntas sobre lo que quedó sin especificar | "Preguntas abiertas" de la especificación; hueco de la especificación (sección 5.1) |
+| `plan`: artefactos de diseño | Etapas 2 y 3 |
+| `checklist`: lista de chequeo a la medida del cambio | Criterios de aceptación e invariantes de la etapa 1 |
+| `tasks`: tareas ordenadas por dependencia | Plan de commits, dentro del plan que se aprueba en el control 1 |
+| `analyze`: consistencia entre especificación, plan y tareas, después de `tasks` | Repaso antes del control 1 |
+| `implement` | Etapa 4 |
+| `converge`: lo que falta construir contra especificación, plan y tareas | Etapa 5: que el diff cumpla todos los criterios de la especificación |
+
+El núcleo de Spec Kit no trae clasificación por riesgo, revisión independiente ni juez (hay extensiones aparte): si un repo lo adopta, los
+controles de la guía siguen igual, y adoptarlo es una dependencia nueva (regla 12).
+
+### G.5 Métricas DORA para el piloto
+
+Las métricas del piloto (sección 9) miden si los controles encuentran fallos. Las de DORA miden la
+entrega, y dicen si la guía la frena. DORA las divide en flujo (throughput) e inestabilidad:
+
+| Grupo | Métrica DORA | Qué es |
+| --- | --- | --- |
+| Flujo | Change lead time | Del commit al despliegue en producción |
+| Flujo | Deployment frequency | Despliegues por periodo |
+| Flujo | Failed deployment recovery time | Tiempo para recuperarse de un despliegue que falla |
+| Inestabilidad | Change fail rate | Proporción de despliegues que piden intervención inmediata |
+| Inestabilidad | Deployment rework rate | Proporción de despliegues no planeados que salen de un incidente en producción |
+
+Se miden en cada repo piloto por separado, durante el piloto (sección 9) y en un periodo anterior de la
+misma duración. Con diez PR las cifras orientan; no bastan para concluir solas.
+
 ## Fuentes
 
 - [Adversarial code review](https://asdlc.io/patterns/adversarial-code-review/): el revisor trabaja
@@ -1642,6 +1985,22 @@ hojas, tableros o PR siguen la regla 6.
   [WireMock](https://wiremock.org/) y [Toxiproxy](https://github.com/Shopify/toxiproxy).
 - Front: [Testing Library](https://testing-library.com/), [Playwright](https://playwright.dev/),
   [axe-core](https://github.com/dequelabs/axe-core) y [MSW](https://mswjs.io/).
+- Estándares: [NIST SP 800-218, SSDF versión 1.1](https://csrc.nist.gov/pubs/sp/800/218/final),
+  [borrador de la versión 1.2 (SP 800-218 Rev. 1)](https://csrc.nist.gov/pubs/sp/800/218/r1/ipd),
+  [NIST SP 800-218A](https://csrc.nist.gov/pubs/sp/800/218/a/final) y
+  [OWASP ASVS 5.0.0](https://github.com/OWASP/ASVS/tree/v5.0.0_release/5.0)
+  ([sitio del estándar](https://asvs.owasp.org/)).
+- ADR, especificación y entrega: [MADR](https://github.com/adr/madr),
+  [Spec Kit](https://github.com/github/spec-kit) y
+  [métricas de entrega de DORA](https://dora.dev/guides/dora-metrics/).
+- Migración: [Strangler Fig](https://martinfowler.com/bliki/StranglerFigApplication.html), de Martin
+  Fowler; [Patterns of Legacy Displacement](https://martinfowler.com/articles/patterns-legacy-displacement/),
+  de Ian Cartwright, Rob Horn y James Lewis; [Characterization Testing](https://michaelfeathers.silvrback.com/characterization-testing)
+  y [Working Effectively with Legacy Code](https://www.informit.com/store/working-effectively-with-legacy-code-9780131177055)
+  de Michael Feathers; [Scientist](https://github.com/github/scientist);
+  [Canary Release](https://martinfowler.com/bliki/CanaryRelease.html), de Danilo Sato;
+  [Dark Launching](https://martinfowler.com/bliki/DarkLaunching.html), de Martin Fowler, y
+  [Feature Toggles](https://martinfowler.com/articles/feature-toggles.html), de Pete Hodgson.
 
 ## Historial de versiones
 
@@ -1651,3 +2010,4 @@ hojas, tableros o PR siguen la regla 6.
 | 1.1 | 27-nov-2026 | Sin menciones a repos, incidentes, tickets ni personas. Aplica a back (Java, Go, Python, Rust, Node) y front (JS y TS): señales del diff, rutas, principios y herramientas por stack; esqueletos de propiedades y fuzzing de API en cinco stacks; sección 5.16 de pruebas de front; tabla de capacidades por repo en la sección 8 |
 | 1.2 | 27-nov-2026 | Skills del equipo en la carpeta `skills/`, sin datos de ningún equipo: abrir y registrar PR, revisar PR, ver qué falta desplegar, registrar despliegues y llevar el tablero de cambios. Nuevo anexo E con la etapa de cada una y lo que no hace; las etapas 7, 9 y 10, el control 2 y las secciones 5.12, 8 y 9 las citan |
 | 1.3 | 09-dic-2026 | Refinamiento del flujo: retornos desde Asegurar, Control 2 y Entregar en el diagrama y tabla; confirmación de clasificación tras etapa 5; cobertura del 90 % sobre el diff; regla 15 de tope de intentos; aislamiento de `C.4`/`C.5` en riesgo alto; regla de salida de etapa 7; momento del commit `aceptada` del ADR; auth en fuzzing de API; proporcionalidad en `PRU`, `IA` y 400 líneas; equivalentes agnósticos de herramienta; alineación de `actualizar-ramas-ambientes` con Control 2; métricas de falsos positivos y vía de urgencia en el piloto; aclaración de estilo JS/TS |
+| 1.4 | 10-dic-2026 | Anexo F de migración de un sistema heredado: inventario de lo que se muda y lo que se retira, fachada y cortes por funcionalidad (Strangler Fig), caracterización del heredado como especificación (tercera excepción a la regla 1), sombra con comparación de respuestas, bandera `off`, `log`, `enforce` con canary y vuelta atrás, conciliación por corte y concurrencia contra base real sin excepción en riesgo alto con dinero; tipo MIG en las secciones 3 y 4. Anexo G de correspondencia con NIST SSDF 1.1, SP 800-218A y OWASP ASVS 5.0.0 por etapa, control, regla, técnica y principio, más MADR para el anexo A, Spec Kit para las etapas 1 a 3 y DORA para el piloto; las fuentes, en "Fuentes" |
