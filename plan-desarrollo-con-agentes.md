@@ -1691,13 +1691,14 @@ cambian.
 
 ## Anexo E. Skills del equipo
 
-Skills de Claude Code para las etapas 7 a 10 y los controles 2 y 3. Están en la carpeta [`skills/`](skills/README.md)
+Skills de Claude Code para las etapas 6 a 10 y los controles 2 y 3. Están en la carpeta [`skills/`](skills/README.md)
 de este repo, sin datos de ningún equipo: antes de usarlas se llena su configuración (organización de GitHub,
 revisores, ids de las hojas, repos), como dice el README de la carpeta. Asumen ramas de ambiente `deploy_DEV`,
 `deploy_QA` y `deploy_PRO`, y despliegues que registran Deployments de GitHub en el ambiente de producción.
 
 | Skill | Etapa o control | Qué hace | Qué no hace |
 | --- | --- | --- | --- |
+| `pruebas-adversariales` | 6 Atacar; 7 Revisar, como juez | Ataca el diff con pruebas adversariales que se quedan fallando si muestran un bug; en modo juez reproduce los hallazgos de los revisores y entrega la tabla de veredictos. Trae versión para Antigravity | No corrige el código, no hace push ni abre PR. No sustituye a los revisores: en la etapa 7 solo juzga |
 | `actualizar-ramas-ambientes` | Control 2, antes de `crear-pr` | Pone las ramas de ambiente locales en el commit de `origin`, solo con fast-forward | No reescribe ramas con commits locales ni cambia de rama; pregunta |
 | `crear-pr` | Control 2 | Abre los PR del flujo de ramas: la rama de cada ambiente sale de ese ambiente y lleva los commits propios por cherry-pick. Pide review a los revisores del equipo | No usa `--force`, no rehace ramas que salieron de otro ambiente, no firma como IA |
 | `registrar-prs` | Control 2 | Anota cada PR propio en la hoja de control y le actualiza ronda, aprobado, revisor y estado desde GitHub | No toca filas de otros ni abre, mergea o comenta PR |
