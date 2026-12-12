@@ -1,6 +1,6 @@
 # Plan de desarrollo de software con agentes
 
-Versión 1.3 · 09-dic-2026
+Versión 1.4 · 11-dic-2026
 
 Guía para llevar un cambio hecho con un agente de IA desde el pedido hasta producción, en
 aplicaciones back (Java, Go, Python, Rust, Node y otros) y front (JavaScript, TypeScript y sus
@@ -21,6 +21,9 @@ controles puede ejecutar hoy (sección 8). Cuando un control obligatorio no se p
 regla de "Controles que el repo no puede correr" de la sección 2. El anexo D da las herramientas y los
 comandos de cada stack. El anexo E dice qué skills del equipo, guardadas en la carpeta `skills/` de este repo,
 apoyan cada etapa desde que el cambio tiene commits hasta que se cierra.
+
+Esta guía la lee la sesión que conduce el cambio. Los subagentes (revisores, juez, autor de pruebas a ciegas)
+no la leen: reciben el brief del cambio y la ficha [`reglas-revisor.md`](reglas-revisor.md) (regla 16).
 
 ## Por qué
 
@@ -101,6 +104,15 @@ quien lo escribió. Las reglas salen de ese orden.
 15. **Tope de intentos y escalamiento.** Tras 2 o 3 intentos fallidos de resolver un fallo, hacer pasar
     una prueba a ciegas o destrabar una discrepancia con el juez, el agente se detiene y escala a
     quien conduce en lugar de seguir consumiendo contexto o sobreajustando la solución.
+16. **Contexto mínimo para cada agente.** Lo caro de un subagente es lo que lee, no lo que escribe.
+    - **Qué lee un subagente:** el brief del cambio (sección 5) y la ficha
+      [`reglas-revisor.md`](reglas-revisor.md), nunca esta guía.
+    - **Qué abre del repo:** los archivos del diff y lo que un hallazgo necesite, diciendo cuál.
+    - **Salida de pruebas y builds:** se lee filtrada, solo las pruebas que fallan, con un máximo de 20
+      líneas cada una (anexo D). Nunca el log completo.
+    - **Modelo por rol:** las tareas mecánicas (correr pruebas, aplicar mutantes, filtrar salidas) van a
+      un modelo mediano. Los revisores, y el juez de los hallazgos de gravedad alta en riesgo alto, usan
+      el modelo más capaz.
 
 ## 2. Etapas
 
@@ -137,12 +149,12 @@ flowchart TD
 | Especificar | 2 | Decidir | Cuando hay una decisión que pide ADR (sección 6) | Plantilla del anexo A con las alternativas descartadas. Un revisor en contexto nuevo ataca la decisión; `boring-tech-advisor` si entra tecnología nueva. En modo plan el ADR se redacta dentro del plan, y el archivo se escribe al aprobarlo | ADR en estado propuesta |
 | Especificar | 3 | Diseñar | API, datos, mensajería, integración, seguridad; lógica de riesgo alto | Contrato, modelo de datos y migración, límite de la transacción, idempotencia y concurrencia, modos de fallo con su detección y recuperación (`incident-thinker`), observabilidad y vuelta atrás. STRIDE breve si toca autenticación, datos personales o red | Diseño breve en el PR o en el ADR |
 | | | **Control 1** | | Una persona aprueba ficha, especificación, ADR y diseño. En Claude Code estas etapas van en modo plan: el agente no puede editar hasta la aprobación | |
-| Probar | 4 | Implementar | Todo | Primero las pruebas derivadas de la especificación, que fallan por la razón correcta. En riesgo alto las escribe un subagente que solo ve la especificación y las firmas públicas (anexo C.8), y una persona las aprueba. Después, el implementador no las cambia: si hace falta tocarlas, se detiene, y la persona aprueba ese cambio en el diff. Después, el código mínimo que las pasa, con los principios de la sección 7. Un commit por cambio lógico, con sus pruebas | Rama con commits pequeños |
+| Probar | 4 | Implementar | Todo | Primero las pruebas derivadas de la especificación, que fallan por la razón correcta. En riesgo alto las escribe un solo subagente que solo ve la especificación y las firmas públicas (anexo C.8): ejemplos, propiedades de las invariantes y, si la ruta pide fuzzing, la prueba de fuzzing sobre el contrato. Una persona las aprueba. Después, el implementador no las cambia: si hace falta tocarlas, se detiene, y la persona aprueba ese cambio en el diff. Después, el código mínimo que las pasa, con los principios de la sección 7. Un commit por cambio lógico, con sus pruebas | Rama con commits pequeños |
 | Probar | 5 | Verificar | Todo | Pruebas unitarias y de integración, cobertura sin exclusiones nuevas y análisis estático. Cobertura: el umbral que exige el build donde lo mide, y 90 % sobre las líneas nuevas o modificadas del diff (o del archivo completo si es nuevo); si el reporte del repo no filtra por diff, la evidencia muestra que las líneas y funciones nuevas o modificadas quedan cubiertas sin penalizar lo heredado del archivo. Donde no hay reporte, o el código está excluido, la evidencia lista qué pruebas cubren cada función tocada: la exclusión no exime de probar. Se pega la salida real. Al cerrar, contrasta el diff real contra la ficha: si el tipo o el riesgo suben, completa los controles de la ruta nueva (incluido diseño y pruebas a ciegas si subió a riesgo alto) antes de pasar a Atacar | Evidencia de comandos y ficha confirmada |
-| Probar | 6 | Atacar | Según sección 4 | Las técnicas de prueba de la sección 5. En riesgo alto, propiedades y fuzzing de API (`C.4` y `C.5`) corren en un subagente con contexto nuevo. Cada contraejemplo queda como caso fijo | Pruebas nuevas |
-| Revisar | 7 | Revisar | Riesgo medio y alto; en riesgo bajo basta `/code-review` o `pr-reviewer` | Revisión adversarial con juez (sección 5.1). Se corrige después de tener la lista, un commit por fallo. Al corregir, siempre corre la etapa 5 (`Verificar`); solo se repite revisión adversarial sobre el diff del arreglo en riesgo alto o cambios de estructura/flujo. `pr-reviewer` no la sustituye: no reproduce cada hallazgo con una prueba | Tabla de hallazgos aceptados y rechazados |
-| Asegurar | 8 | Asegurar | Según sección 4 | Seguridad (`security-reviewer`), esquema y migración (`schema-reviewer`, `review-migration`), consultas (`hunt-n-plus-one`, `explain-this-query`). En todo cambio: dependencias nuevas verificadas y diff sin secretos. Si hay hallazgos bloqueantes, regresa a la etapa 4 antes del control 2 | Hallazgos resueltos o con seguimiento |
-| | | **Control 2** | | Se actualizan ramas locales de ambiente (`actualizar-ramas-ambientes`), se abren los PR que pida el flujo del equipo (`crear-pr`) y se anotan en la hoja de control (`registrar-prs`). El PR que llega a producción lleva la descripción completa del anexo B, y los de otros ambientes la enlazan. Una persona revisa ese PR (y aprueba los PR de DEV y QA para habilitar la etapa 9), con un segundo revisor de IA como segunda lectura (`pr-reviewer`, o `revisar-prs-hoja` para los PR pendientes del equipo). Revisa lo que el agente no puede verificar de sí mismo: que la ficha coincida con el diff real (si no, regresa a reclasificar y completar controles), la intención, el diff de las pruebas (aserciones borradas, pruebas desactivadas con `@Disabled`, `t.Skip`, `@pytest.mark.skip`, `#[ignore]` o `it.skip`, exclusiones de cobertura), los hallazgos rechazados, los riesgos abiertos y la vuelta atrás. Vuelve a correr al menos un comando de la evidencia. Si hay ADR, quien autoriza lo pasa a `aceptada` al cerrar los comentarios de revisión y antes de la aprobación final en GitHub (en un commit `docs:` previo al último cherry-pick hacia DEV/QA, sin tocar código ni pruebas, para que la aprobación recaiga sobre ese commit y no se invalide) | PRs aprobados |
+| Probar | 6 | Atacar | Según sección 4 | Las técnicas de prueba de la sección 5, con preferencia por las herramientas deterministas: mutación con herramienta y arnés de fuzzing del repo. En riesgo alto, las propiedades y el fuzzing ya los escribió el subagente a ciegas de la etapa 4; aquí solo se corren. Cada contraejemplo queda como caso fijo | Pruebas nuevas |
+| Revisar | 7 | Revisar | Riesgo medio y alto; en riesgo bajo basta `/code-review` o `pr-reviewer` | Revisión adversarial con juez (sección 5.1), con revisores que leen el brief. Se corrige después de tener la lista, un commit por fallo. Al corregir, siempre corre la etapa 5 (`Verificar`). La revisión adversarial se repite, solo sobre el diff del arreglo, cuando el arreglo cambia flujo, bloqueo, transacción o autorización. Máximo dos rondas: si hace falta una tercera, se escala (regla 15). `pr-reviewer` no la sustituye: no reproduce cada hallazgo con una prueba | Tabla de hallazgos aceptados y rechazados |
+| Asegurar | 8 | Asegurar | Según sección 4 | Seguridad (`security-reviewer`), salvo que la lente de seguridad y datos ya haya revisado el mismo diff en la etapa 7; esquema y migración (`schema-reviewer`, `review-migration`); consultas (`hunt-n-plus-one`, `explain-this-query`). En todo cambio: dependencias nuevas verificadas y diff sin secretos. Si hay hallazgos bloqueantes, regresa a la etapa 4 antes del control 2 | Hallazgos resueltos o con seguimiento |
+| | | **Control 2** | | Se actualizan ramas locales de ambiente (`actualizar-ramas-ambientes`), se abren los PR que pida el flujo del equipo (`crear-pr`) y se anotan en la hoja de control (`registrar-prs`). El PR que llega a producción lleva la descripción completa del anexo B, y los de otros ambientes la enlazan. Una persona revisa ese PR (y aprueba los PR de DEV y QA para habilitar la etapa 9), con un segundo revisor de IA como segunda lectura (`pr-reviewer`, o `revisar-prs-hoja` para los PR pendientes del equipo). Si el cambio ya pasó por la etapa 7, ese revisor lee la descripción del PR (ficha, especificación y tabla de hallazgos), el diff de las pruebas y los archivos que toca el diff, sin explorar el resto del repo. Revisa lo que el agente no puede verificar de sí mismo: que la ficha coincida con el diff real (si no, regresa a reclasificar y completar controles), la intención, el diff de las pruebas (aserciones borradas, pruebas desactivadas con `@Disabled`, `t.Skip`, `@pytest.mark.skip`, `#[ignore]` o `it.skip`, exclusiones de cobertura), los hallazgos rechazados, los riesgos abiertos y la vuelta atrás. Vuelve a correr al menos un comando de la evidencia. Si hay ADR, quien autoriza lo pasa a `aceptada` al cerrar los comentarios de revisión y antes de la aprobación final en GitHub (en un commit `docs:` previo al último cherry-pick hacia DEV/QA, sin tocar código ni pruebas, para que la aprobación recaiga sobre ese commit y no se invalide) | PRs aprobados |
 | Operar | 9 | Entregar | Todo | Merge de los PRs aprobados y promoción por los ambientes del equipo (por ejemplo DEV y QA), verificando cada uno con los pasos "Cómo verificarlo" del anexo B. Si la verificación falla en DEV o QA, el cambio regresa a la etapa 4. Después, merge a producción; `pendientes-pro` dice qué está mergeado y sin desplegar, y qué se iría en el mismo despliegue. Ya desplegado, verificación con el monitoreo del servicio comparando contra el día anterior, y registro del despliegue (`registrar-despliegues-pro`) | **Control 3:** el despliegue a PRO lo aprueba una persona; el agente nunca lo lanza |
 | Operar | 10 | Cerrar | Todo salvo trivial | ADR enlazado en el ticket o issue; documentos y diagramas al día; huecos sin corregir quedan como `PENDING:` con su ticket o issue; lo que falló dos veces se vuelve regla (regla 13). El tablero de cambios (`seguimiento`) refleja la etapa; las validaciones humanas las marca una persona | Seguimiento del ADR |
 
@@ -156,9 +168,9 @@ aplique.
 | --- | --- | --- |
 | Quien conduce | La persona que le pide el cambio al agente | Confirma la ficha, aprueba el control 1 y responde por el PR |
 | Implementador | El agente de la sesión principal | Clasifica, especifica, implementa, verifica y, en riesgo bajo o medio, escribe las pruebas de la etapa 6 |
-| Autor de pruebas a ciegas | Un subagente que solo ve la especificación y las firmas (anexo C.8) | En riesgo alto escribe las pruebas de la etapa 4 y, en contexto nuevo, las pruebas de propiedades y fuzzing de la etapa 6 (`C.4` y `C.5`) |
-| Revisores | Subagentes en contexto nuevo u otro modelo | Buscan fallos. No corrigen ni aprueban |
-| Juez | Un subagente en contexto nuevo (anexo C.3), nunca la sesión que implementó | Reproduce cada hallazgo y decide |
+| Autor de pruebas a ciegas | Un solo subagente que ve la especificación y las firmas (anexo C.8) | En riesgo alto escribe, de una vez, las pruebas de la etapa 4: ejemplos, propiedades y fuzzing |
+| Revisores | Subagentes en contexto nuevo u otro modelo, que leen el brief | Buscan fallos, hasta 8 por revisor. No corrigen ni aprueban |
+| Juez | Un subagente en contexto nuevo (anexo C.3), nunca la sesión que implementó. Puede ser la skill `pruebas-adversariales` en modo juez | Reproduce los hallazgos de gravedad alta y media, y decide |
 | Quien revisa el PR | Otra persona del equipo | Control 2. Lee siempre los hallazgos rechazados y los riesgos abiertos, en todo riesgo |
 | Quien autoriza el ADR | Liderazgo técnico o arquitectura; mientras no se nombre, quien revisa el PR | Pasa el ADR de propuesta a aceptada al cerrar la revisión en el control 2, antes de la aprobación final y del último cherry-pick hacia DEV/QA (sección 6), y firma las excepciones de riesgo alto |
 | Quien aprueba el despliegue | Quien aprueba producción en la plataforma de CI/CD | Control 3 |
@@ -238,8 +250,8 @@ Tres reglas para asignarlo:
 
 | Riesgo | Efecto |
 | --- | --- |
-| Alto | Lo "recomendado" de su ruta pasa a obligatorio cuando se cumple su condición. Dos revisores adversariales con lentes distintas: corrección y bordes, y seguridad y datos; la tercera, concurrencia y fallos parciales, se suma si hay estado compartido. Al menos uno de otro modelo, si está disponible (regla 11). Más el juez |
-| Medio | Un revisor adversarial más el juez. La lente sale del tipo: concurrencia si hay estado compartido; seguridad si es SEG o API; si no, corrección y bordes |
+| Alto | De lo "recomendado" en su ruta, pasa a obligatorio lo que cubre el hecho que hizo alto el riesgo. Por ejemplo, dinero pide mutación sobre el diff, escrituras concurrentes piden concurrencia y migración de datos pide diferenciales. Lo demás sigue como recomendado. Dos revisores adversariales independientes, cada uno con el brief: uno con la lente de seguridad y datos, y otro con la de concurrencia y fallos parciales si hay estado compartido, o con la de corrección y bordes si no lo hay. Si el cambio mueve dinero y además hay estado compartido, se suma un tercero con la lente de corrección y bordes (redondeo, escala y bordes numéricos); es el único caso con tres. Al menos uno de otro modelo, si está disponible (regla 11). Más el juez |
+| Medio | Un revisor adversarial más el juez. La lente sale del tipo: concurrencia si hay estado compartido; seguridad si es SEG o API; si no, corrección y bordes. En un repo en modo determinista (sección 8), en su lugar: `/code-review`, mutación con herramienta sobre el diff con umbral y diff de contrato, salvo que el cambio sea SEG, tenga estado compartido o sea un consumidor, cron o integración nuevos (MSG o INT): ahí la mutación no detecta una idempotencia o un timeout que nunca se implementó |
 | Bajo | Basta `/code-review` |
 
 ## 4. Ruta por tipo de cambio
@@ -303,6 +315,22 @@ Una prueba `PENDING:` fija a propósito un comportamiento que está mal y que se
 nombre o su descripción empiezan con `PENDING:` y llevan el ticket o issue que la cierra; sin él, se
 lee como si fuera la especificación.
 
+**Brief del cambio.** Es lo único que lee cada subagente sobre el cambio. La sesión que conduce lo
+arma una vez, después de la etapa 5, y lo vuelve a armar si el diff cambia. Va en un archivo
+temporal, fuera del repo, de unas 300 líneas como máximo. El brief se arma copiando y con comandos,
+no resumiendo: quien implementó podría dejar fuera justo lo incómodo. Lleva:
+
+1. La ficha del cambio y la especificación aprobada en el control 1, copiadas tal cual.
+2. `git diff --stat` y la ruta del diff completo, sin archivos generados ni lockfiles (anexo D).
+   El diff va en un archivo aparte, no dentro del brief.
+3. Los ADR vigentes que tocan el código del diff, encontrados con `grep` por el nombre de las
+   clases o del tema, con su ruta y la primera línea de su "Decisión".
+4. Las reglas del repo que aplican (ruta y sección de `AGENTS.md` o `CLAUDE.md`) y los comandos
+   para correr sus pruebas.
+5. La ruta de [`reglas-revisor.md`](reglas-revisor.md).
+
+Quien revisa el PR puede comparar el brief contra el diff y la especificación.
+
 ### 5.1 Revisión adversarial con juez
 
 Agentes que no vieron cómo se escribió el cambio intentan romperlo, y un juez decide qué fallos son
@@ -322,16 +350,22 @@ Cómo se hace:
    nuevo solo conoce lo que va en su prompt, y un `fork` hereda la conversación con sus puntos
    ciegos. La otra opción es otro modelo, en modo de solo lectura, sin comandos y sin leer `.env`,
    con lo que permite la regla 11.
-2. **Qué reciben:** la especificación, el diff, las reglas del repo, las secciones 1 y 7 de esta
-   guía y los ADR vigentes, más la orden "encuentra lo que está roto o sin probar; no apruebes".
-   Prompt en el anexo C.2.
+2. **Qué reciben:** el brief del cambio y [`reglas-revisor.md`](reglas-revisor.md), que resume las
+   secciones 1 y 7 de esta guía, más la orden "encuentra lo que está roto o sin probar; no
+   apruebes". No leen esta guía. Prompt en el anexo C.2.
 3. **Una lente por revisor:** corrección y bordes; seguridad y datos; concurrencia y fallos
-   parciales. Cuántos y con qué lente lo dice el riesgo (sección 3).
-4. **Qué entregan:** por hallazgo, archivo y línea, qué criterio, invariante o principio rompe, cómo
+   parciales. Cuántos y con qué lente lo dice el riesgo (sección 3): dos como máximo, salvo dinero
+   con estado compartido, que lleva tres. Dos lentes
+   no se juntan en un mismo revisor, ni en dos pasadas seguidas: la segunda se ancla en la primera.
+4. **Qué entregan:** como máximo 8 hallazgos con confianza de al menos 60 %, ordenados por
+   gravedad. Por hallazgo, archivo y línea, qué criterio, invariante o principio rompe, cómo
    reproducirlo, gravedad y confianza. "Sin hallazgos" es una respuesta válida.
-5. **El juez reproduce.** Es un subagente en contexto nuevo, nunca la sesión que implementó. Por
-   cada hallazgo escribe la prueba mínima y la corre (anexo C.3). Un hallazgo sobre una prueba
-   débil ("solo prueba el mock") se reproduce con una mutación que esa prueba no detecta.
+5. **El juez reproduce.** Es un subagente en contexto nuevo, nunca la sesión que implementó; puede
+   ser la skill `pruebas-adversariales` en modo juez. Primero descarta leyendo lo que una
+   validación previa frena o lo que contradice un contrato escrito. Después escribe y corre la
+   prueba mínima de cada hallazgo de gravedad alta o media (anexo C.3). Los de gravedad baja quedan
+   como "no reproducido: tope", salvo que toquen dinero o autorización. Un hallazgo sobre una
+   prueba débil ("solo prueba el mock") se reproduce con una mutación que esa prueba no detecta.
 6. **Se rechaza con una de cuatro razones:**
    - la prueba pasa: lo reportado no ocurre;
    - la entrada no puede llegar ahí, porque una validación previa la rechaza;
@@ -371,7 +405,8 @@ Cómo se hace:
 
 1. Las propiedades salen de las invariantes de la especificación, de los tipos, de la documentación
    del código y del uso; no de leer la implementación para ver qué devuelve. Prompt en el anexo C.4.
-   En riesgo alto las escribe un subagente en contexto nuevo, no la sesión que implementó (etapa 6).
+   En riesgo alto las escribe el subagente a ciegas de la etapa 4 (anexo C.8), no la sesión que
+   implementó.
 2. Con la librería de propiedades del stack (anexo D), o con un generador propio de semilla fija
    cuando el repo no la tiene. La librería es una dependencia de prueba nueva: entra con la regla 12.
    En Go no hace falta, porque el fuzzing nativo de `go test` sirve como motor de propiedades.
@@ -535,7 +570,7 @@ ninguna regla de negocio: solo se exige que falle con control.
 Cómo se hace:
 
 1. Por cada operación nueva o cambiada, cientos de peticiones generadas con semilla fija, en dos
-   capas (en riesgo alto, la prueba la escribe un subagente en contexto nuevo; etapa 6):
+   capas (en riesgo alto, la prueba la escribe el subagente a ciegas de la etapa 4, anexo C.8):
    - **Basura pura**, que prueba el contrato de error: tipos cruzados, nulos, vacíos, números
      enormes y negativos, Unicode raro, caracteres de control, JSON truncado o muy anidado, headers
      faltantes, repetidos o con saltos de línea.
@@ -554,9 +589,15 @@ Cómo se hace:
 3. Corre con la suite, dentro del proceso y sin red: el cliente de pruebas del framework (anexo D).
    En un consumidor, el mismo criterio se aplica al manejador del mensaje: con cualquier payload,
    rechaza sin lanzar una excepción sin control y sin quedar ciclando. Prompt en el anexo C.5.
-4. La variante de caja negra, que genera las peticiones desde el `openapi.yaml` (Schemathesis o
-   CATS), corre solo contra una instancia local con las salidas simuladas.
-5. Cada entrada que rompe se guarda como prueba de regresión.
+4. **Arnés reutilizable.** El generador de entradas hostiles, el que arma las peticiones casi
+   válidas y las cuatro aserciones se escriben una sola vez por repo, en el paquete común de pruebas
+   (por ejemplo `support/adversarial`), como los esqueletos de esta sección. En cada cambio, el
+   agente solo declara la operación, una petición válida de base y la semilla: no vuelve a escribir
+   el generador.
+5. La variante de caja negra, que genera las peticiones desde el `openapi.yaml` (Schemathesis o
+   CATS), es una herramienta nueva (regla 12). Corre solo en trabajos programados, contra una
+   instancia local con las salidas simuladas, y no la ejecuta un agente en cada cambio.
+6. Cada entrada que rompe se guarda como prueba de regresión.
 
 > [!WARNING]
 > El fuzzing nunca corre contra un ambiente con integraciones reales, sea DEV, QA o PRO. Mandaría
@@ -753,14 +794,17 @@ sobrevive y señala un hueco, aunque la cobertura diga 100 %.
 
 Cómo se hace, siempre solo sobre el diff:
 
-- **Sin herramienta.** Un agente trabaja en una copia desechable (`git worktree`), nunca en la rama
-  del cambio. Aplica una mutación a la vez sobre las condiciones, límites, operadores y valores de
-  retorno del diff; corre las pruebas de ese archivo o módulo; anota si alguna falla y deshace la
-  mutación. Prompt en el anexo C.6. Sirve en cualquier stack.
-- **Con herramienta, en piloto.** PIT en Java, gremlins en Go, mutmut en Python, cargo-mutants en Rust
-  y StrykerJS en JS y TS, limitados a los archivos cambiados.
-- **Mutantes vivos.** Van a un agente en contexto nuevo, que escribe la prueba que los mata o
-  explica por qué son equivalentes.
+- **Con herramienta, por omisión.** PIT en Java, gremlins en Go, mutmut en Python, cargo-mutants en
+  Rust y StrykerJS en JS y TS, limitados a las clases o archivos cambiados y, donde la herramienta
+  lo permite, con historial incremental (en PIT, `targetClasses` y `withHistory`). No gasta tokens
+  de razonamiento: el agente solo lee la lista de mutantes vivos.
+- **Sin herramienta.** Solo mientras el repo no la tenga. Un agente trabaja en una copia desechable
+  (`git worktree`), nunca en la rama del cambio. Aplica una mutación a la vez sobre las
+  condiciones, límites, operadores y valores de retorno del diff, con un máximo de 10 mutantes en
+  las líneas de dinero, permisos y validaciones. Corre las pruebas de ese archivo o módulo, anota si
+  alguna falla y deshace la mutación. Prompt en el anexo C.6.
+- **Mutantes vivos.** Van juntos a un solo agente en contexto nuevo, que escribe las pruebas que los
+  matan o explica por qué son equivalentes. No se lanza un agente por mutante.
 
 ### 5.6 Concurrencia
 
@@ -1152,7 +1196,7 @@ idempotencia y la conciliación.
 
 | Dónde | Qué | Estado |
 | --- | --- | --- |
-| En la máquina, antes del PR | Suite completa con las pruebas adversariales de semilla fija, fuzzing de API, cobertura, hooks de pre-commit y mutación a mano sobre el diff. La salida va al PR. Con los generadores propios y el fuzzing de Go no pide dependencias nuevas; las librerías del stack entran con la regla 12 | Siempre. Es la única evidencia mientras el CI no corra pruebas en el PR |
+| En la máquina, antes del PR | Suite completa con las pruebas adversariales de semilla fija, fuzzing de API, cobertura, hooks de pre-commit y mutación sobre el diff (con herramienta, o a mano donde no la hay). La salida va al PR. Con los generadores propios y el fuzzing de Go no pide dependencias nuevas; las librerías del stack entran con la regla 12 | Siempre. Es la única evidencia mientras el CI no corra pruebas en el PR |
 | En cada PR | Lo anterior, en CI. Rápido y determinista: con agentes generando cambios todo el tiempo, el CI es el cuello de botella | Fase 3, si el CI del equipo todavía no lo hace |
 | Programado | Propiedades con semilla aleatoria; exploración de fuzzing con presupuesto; mutación completa de los módulos de dinero; caos | Fase 3. Lo que encuentre se convierte en caso fijo |
 
@@ -1168,6 +1212,13 @@ forma, con una fila por repo o por módulo:
 
 Donde falta la herramienta, el control no se da por cumplido: sigue la regla de "Controles que el
 repo no puede correr" (sección 2).
+
+**Modo determinista.** Un repo entra en este modo cuando su tabla de capacidades confirma tres
+cosas: mutación con herramienta sobre el diff, diff de contrato (`oasdiff` o `buf breaking`) y base
+real para pruebas (Testcontainers o equivalente). Lo marca quien autoriza este proceso, con una
+línea en el `AGENTS.md` del repo. En ese modo, el riesgo medio cambia la revisión adversarial con
+juez por controles que no gastan tokens (sección 3). El riesgo alto no cambia: sigue con dos
+revisores y juez. Si el repo pierde una de las tres herramientas, sale del modo.
 
 **Lo que la guía da por instalado**
 
@@ -1201,10 +1252,13 @@ en esos dos repos, y lo cierra quien autoriza este proceso. Mide:
 - defectos que llegan a QA y a PRO, comparados con las seis semanas anteriores en esos repos;
 - vueltas de review por PR;
 - veces que se usa la vía de urgencia o se difieren fallos como `PENDING:` (señal de fricción en la ruta);
-- tiempo de agente y de persona por PR.
+- tiempo de agente y de persona por PR;
+- tokens por PR, por etapa y por subagente (revisores, juez, autor a ciegas, mutación), y hallazgos
+  aceptados por cada 100 mil tokens de cada control.
 
 Al cerrar, un control se saca de la ruta si no encontró nada propio, es decir, ningún hallazgo
-aceptado que otro control de la ruta no haya encontrado. La excepción son los controles de fallos
+aceptado que otro control de la ruta no haya encontrado. Entre dos controles que encuentran lo
+mismo, se queda el que encuentra más por cada 100 mil tokens. La excepción son los controles de fallos
 raros pero caros, como concurrencia, autorización e idempotencia: no se retiran por falta de
 hallazgos en seis semanas.
 
@@ -1342,12 +1396,12 @@ Espera mi aprobación.
 Eres revisor adversarial. No viste cómo se escribió este cambio y no lo vas a aprobar.
 Tu único trabajo es encontrar lo que está roto o sin probar. Solo lees: no modifiques nada ni ejecutes comandos, salvo git diff para leer el cambio.
 
-Especificación:
-<pegar la especificación del PR>
-
-Diff: corre tú mismo la lectura con git diff <rama base>...HEAD, o lee <ruta del diff>.
-Reglas que puedes exigir: la especificación; las reglas del repo (<ruta, si existen>); las
-secciones 1 y 7 de <guía>; y los ADR vigentes: <lista de rutas>.
+Lee solo estos dos archivos y el diff:
+- el brief del cambio: <ruta del brief>. Trae la ficha, la especificación, la ruta del diff, los
+  ADR vigentes y las reglas del repo que aplican;
+- las reglas que puedes exigir y el formato de tu respuesta: <ruta de reglas-revisor.md>.
+No leas la guía completa. Del repo abre solo los archivos que toca el diff, y otro únicamente si un
+hallazgo lo necesita (di cuál).
 
 Lente: <corrección y bordes | seguridad y datos | concurrencia y fallos parciales>.
 
@@ -1367,8 +1421,9 @@ Según la lente:
   después de que el otro sistema aplicó el efecto, llamadas a otro sistema dentro de una
   transacción; en un front, respuestas que llegan fuera de orden y doble envío.
 
-Por cada hallazgo entrega: archivo y línea; qué criterio, invariante o principio rompe; cómo
-reproducirlo con una entrada concreta; gravedad (alta, media, baja); confianza (0 a 100 %).
+Entrega como máximo 8 hallazgos con confianza de al menos 60 %, los más graves primero; si quedan
+más, di cuántos. Por cada hallazgo: archivo y línea; qué criterio, invariante o principio rompe;
+cómo reproducirlo con una entrada concreta; gravedad (alta, media, baja); confianza (0 a 100 %).
 
 Reglas:
 - Si algo no se puede decidir con lo que puedes exigir, repórtalo como hueco de la
@@ -1383,15 +1438,25 @@ Reglas:
 
 ```text
 Eres el juez de una revisión adversarial. No escribiste el cambio. Recibes la lista de
-hallazgos, la especificación y el repo.
+hallazgos, el brief del cambio (<ruta del brief>), las reglas de <ruta de reglas-revisor.md> y
+el repo. No leas la guía completa. Del repo abre solo lo que cita cada hallazgo.
+Lee la salida de las pruebas filtrada (solo las que fallan, máximo 20 líneas cada una).
 
-Por cada hallazgo:
+Antes de escribir pruebas:
+- une los hallazgos que tienen la misma causa;
+- rechaza leyendo, sin prueba, lo que una validación previa frena o lo que contradice un
+  contrato escrito, citando la línea;
+- los de gravedad baja quedan como NO REPRODUCIDO, "tope", salvo que toquen dinero o
+  autorización.
+
+Por cada hallazgo de gravedad alta o media que quede:
 1. Escribe la prueba mínima que lo reproduce, en el archivo adversarial de la capa que toca,
-   con la convención del stack (sección 5 de <guía>): por ejemplo EmailMaskerAdversarialTest en
-   Java, masking_adversarial_test.go en Go, tests/test_masking_adversarial.py en Python,
+   con la convención del stack: por ejemplo EmailMaskerAdversarialTest en Java,
+   masking_adversarial_test.go en Go, tests/test_masking_adversarial.py en Python,
    tests/adversarial_masking.rs en Rust o masking.adversarial.test.ts en JS y TS. El nombre de la
-   prueba sigue el estilo de la sección 7.
-2. Córrela. Si falla por la razón que dice el hallazgo: ACEPTADO. Pega la salida.
+   prueba sigue el estilo de las pruebas del repo (camelCase donde el lenguaje lo permite).
+2. Córrela con los comandos del brief. Si falla por la razón que dice el hallazgo: ACEPTADO. Pega
+   la salida filtrada.
 3. Si pasa, o el hallazgo no se sostiene: RECHAZADO, con una de estas razones, citando el
    código, el criterio o el ADR:
    - la prueba pasa: lo reportado no ocurre;
@@ -1403,7 +1468,6 @@ Por cada hallazgo:
 5. Si el repo no tiene cómo reproducirlo (por ejemplo, una carrera sin base real): NO
    REPRODUCIDO, "el repo no tiene cómo". Si es por otra causa: NO REPRODUCIDO, y di qué faltó.
 6. Si la especificación no alcanza para decidir: HUECO DE ESPECIFICACIÓN.
-7. Dos hallazgos con la misma causa se unen.
 
 No corrijas el código y no cambies pruebas existentes. Entrega esta tabla:
 
@@ -1412,7 +1476,8 @@ No corrijas el código y no cambies pruebas existentes. Entrega esta tabla:
 
 ### C.4 Propiedades
 
-En riesgo alto, ejecútalo en un subagente en contexto nuevo (sin ver la implementación).
+En riesgo alto no se lanza aparte: las propiedades las escribe el subagente a ciegas de C.8, en la
+etapa 4.
 
 ```text
 Para <clase, módulo o función>, propón propiedades a partir de la especificación, los tipos,
@@ -1421,11 +1486,12 @@ la documentación del código y cómo se usa. No leas la implementación para ve
 Busca de estos tipos: ida y vuelta; invariante; idempotencia; conservación; equivalencia
 con una versión simple o con la anterior; "nunca lanza una excepción sin control".
 
-Escríbelas con la herramienta del stack que ya tenga el repo (anexo D de <guía>): fuzzing
+Escríbelas con la herramienta del stack que ya tenga el repo: fuzzing
 nativo en Go, Hypothesis en Python, proptest en Rust, fast-check en JS y TS. Si el repo no la
-tiene, usa un generador propio de semilla fija como los de las secciones 5.2 y 5.3, creado una
-vez en el paquete común de pruebas. No agregues dependencias sin preguntarme. 500 casos con
-semilla fija y nombres con el estilo de la sección 7.
+tiene, usa el generador de semilla fija del paquete común de pruebas; si todavía no existe,
+créalo una vez ahí. No agregues dependencias sin preguntarme. 500 casos con
+semilla fija y nombres con el estilo de las pruebas del repo (camelCase donde el lenguaje lo
+permite).
 
 Córrelas. Por cada fallo dime si el fallo es del código o de la prueba, y por qué.
 Por cada propiedad que pasa dime qué bug atraparía; si no atrapa ninguno, bórrala.
@@ -1434,8 +1500,9 @@ No arregles el código todavía.
 
 ### C.5 Fuzzing de API, mensajes y parsers
 
-En riesgo alto, ejecútalo en un subagente en contexto nuevo (sin ver la implementación; solo contrato,
-rutas o esquema).
+En riesgo alto no se lanza aparte: el fuzzing lo escribe el subagente a ciegas de C.8, en la etapa 4,
+con solo el contrato, las rutas o el esquema. Si el repo tiene el arnés de fuzzing (sección 5.3), la
+prueba solo declara el objetivo, una petición válida de base y la semilla.
 
 ```text
 Objetivo: <método y ruta | manejador del mensaje <nombre> | parser <nombre>>.
@@ -1456,12 +1523,15 @@ No compruebes un resultado concreto. En HTTP, solo que:
 En un mensaje o un parser, solo que nunca lanza una excepción sin control, que el mensaje se
 rechaza sin quedar ciclando y que no escribe nada a medias.
 
-Usa el cliente de pruebas del framework, dentro del proceso (anexo D de <guía>), con las
+Usa el cliente de pruebas del framework, dentro del proceso (MockMvc, supertest o el equivalente
+del repo), y el arnés de fuzzing del repo si existe, con las
 salidas hacia otros sistemas simuladas. Nunca contra un ambiente. Muéstrame la primera entrada
 que rompa. No arregles nada todavía.
 ```
 
 ### C.6 Mutación a mano
+
+Solo si el repo no tiene herramienta de mutación (sección 5.5).
 
 ```text
 En una copia de trabajo desechable (git worktree add <ruta temporal> HEAD), nunca en la rama
@@ -1469,21 +1539,24 @@ del cambio:
 0. Corre las pruebas de <archivos o módulos> sin mutar nada. Si alguna falla, detente y dímelo:
    sin una línea base en verde la mutación no mide nada.
 1. Lista las condiciones, límites, operadores aritméticos y valores de retorno que el diff
-   agrega o cambia en <archivos o módulos>.
+   agrega o cambia en <archivos o módulos>. Quédate con 10 como máximo, primero los de dinero,
+   permisos y validaciones.
 2. Uno por uno: aplica una sola mutación (>= por >, + por -, true por false, quitar una
-   llamada), corre las pruebas de ese archivo o módulo, anota si alguna falla y deshaz la
-   mutación.
+   llamada), corre las pruebas de ese archivo o módulo con la salida filtrada (anexo D), anota si
+   alguna falla y deshaz la mutación.
 3. Entrega la tabla: archivo y línea, mutación, si murió y qué prueba la mató.
 4. Borra la copia de trabajo (git worktree remove <ruta temporal>).
 
 No toques la rama del cambio y no hagas commit de ninguna mutación.
 ```
 
-Para cada mutante vivo, en un agente nuevo:
+Los mutantes vivos, de la herramienta o de la tabla anterior, van todos juntos a un solo agente
+nuevo:
 
 ```text
-Este mutante sobrevive: en <archivo>:<línea>, <mutación>. Escribe la prueba que falla con el
-mutante y pasa con el código original, o explica por qué el mutante es equivalente.
+Estos mutantes sobreviven: <lista: archivo:línea y mutación>. Para cada uno, escribe la prueba que
+falla con el mutante y pasa con el código original, o explica por qué es equivalente. Reutiliza
+helpers y datos entre las pruebas; no repitas código.
 ```
 
 ### C.7 ADR: redactar y atacar
@@ -1515,8 +1588,13 @@ Escribe las pruebas de este cambio sin leer la implementación. Solo puedes leer
   partir de la especificación y dilo;
 - las pruebas que ya existen, para seguir su estilo.
 
-Escribe: un ejemplo por criterio de aceptación, un caso negativo por regla, y una propiedad
-por cada invariante. Nombres con el estilo de la sección 7 de <guía>, sin código repetido.
+Escribe: un ejemplo por criterio de aceptación, un caso negativo por regla, una propiedad por
+cada invariante (500 casos con semilla fija) y, si la ficha pide fuzzing (API, MSG o PAR), una
+prueba de fuzzing sobre el contrato. Esa prueba manda 500 entradas con semilla fija, entre basura
+pura y casi válidas, y solo exige cuatro cosas: nunca un 5xx ni una excepción sin control; el
+error con el formato del contrato; nada de trazas ni nombres internos; y respuesta en menos de 2
+segundos. Usa el arnés del repo, si existe. Nombres en camelCase o con el estilo de pruebas del
+repo, sin código repetido.
 Deben compilar contra las firmas y fallar porque falta la implementación, no por un error de
 la prueba. No leas el código de producción más allá de las firmas.
 ```
@@ -1556,6 +1634,37 @@ Si una prueba necesita una base o un contenedor arriba (Testcontainers), el coma
 pre-commit falla por deudas heredadas, `--no-verify` solo con permiso y después de correr las pruebas
 a mano (regla 4).
 
+**Salida filtrada para el agente** (regla 16). El agente corre las pruebas en silencio y lee solo
+las que fallan; el veredicto sale del código de salida y de los reportes, no del log (regla 6). En
+bash, cada comando va con `set -o pipefail` para que el recorte con `tail` no tape el código de
+salida.
+
+| Stack | Correr en silencio | Leer solo lo que falla |
+| --- | --- | --- |
+| Java o Kotlin con Gradle | `./gradlew test --tests '<filtro>' -q --console=plain 2>&1 \| tail -n 30` | `grep -h -A 20 -E '<(failure\|error)[ >]' build/test-results/test/*.xml \| head -n 200` |
+| Java o Kotlin con Maven | `./mvnw -B -q test -Dtest='<filtro>' -Dsurefire.failIfNoSpecifiedTests=false 2>&1 \| tail -n 30` | `grep -h -A 20 -E '<(failure\|error)[ >]' target/surefire-reports/*.xml \| head -n 200` |
+| Go | `go test ./... -run '<filtro>' 2>&1 \| grep -E -A 20 '^(--- FAIL\|FAIL\|panic)' \| head -n 200` | La misma salida |
+| Python | `pytest -q -x --no-header -rf -k '<filtro>' 2>&1 \| tail -n 60` | La misma salida |
+| JS y TS | `npx vitest run '<filtro>' --reporter=dot 2>&1 \| tail -n 60` | La misma salida |
+
+**Armar el brief** (sección 5). Sin resumir: se copia y se arma con comandos.
+
+```bash
+B=<carpeta temporal fuera del repo>
+git diff --stat <base>...HEAD > "$B/diff-stat.txt"
+git diff <base>...HEAD -- . ':(exclude,glob)**/*.lock' ':(exclude,glob)**/package-lock.json' \
+  ':(exclude,glob)**/pnpm-lock.yaml' ':(exclude,glob)**/generated/**' ':(exclude,glob)**/build/**' \
+  > "$B/cambio.diff"
+# ADR que tocan el cambio: por el nombre de las clases o archivos del diff
+git diff --name-only <base>...HEAD | xargs -n1 basename | sed 's/\.[^.]*$//' \
+  | xargs -I{} grep -l -r '{}' docs/ADR 2>/dev/null | sort -u
+```
+
+Después, en `$B/brief.md`: la ficha y la especificación copiadas, el contenido de
+`diff-stat.txt`, la ruta de `cambio.diff`, la lista de ADR (ruta y primera línea de su "Decisión"),
+las reglas del repo que aplican con su ruta, los comandos de prueba de esta tabla y la ruta de
+`reglas-revisor.md`.
+
 **Herramientas por técnica**
 
 Son las opciones más usadas en cada stack. Ninguna es obligatoria: cada una entra con la regla 12.
@@ -1592,7 +1701,7 @@ revisores, ids de las hojas, repos), como dice el README de la carpeta. Asumen r
 | `actualizar-ramas-ambientes` | Control 2, antes de `crear-pr` | Pone las ramas de ambiente locales en el commit de `origin`, solo con fast-forward | No reescribe ramas con commits locales ni cambia de rama; pregunta |
 | `crear-pr` | Control 2 | Abre los PR del flujo de ramas: la rama de cada ambiente sale de ese ambiente y lleva los commits propios por cherry-pick. Pide review a los revisores del equipo | No usa `--force`, no rehace ramas que salieron de otro ambiente, no firma como IA |
 | `registrar-prs` | Control 2 | Anota cada PR propio en la hoja de control y le actualiza ronda, aprobado, revisor y estado desde GitHub | No toca filas de otros ni abre, mergea o comenta PR |
-| `pr-reviewer` | 7 en riesgo bajo; control 2 como segunda lectura de IA | Review de un PR con un subagente revisor; verifica cada crítico leyendo el código antes de mostrarlo | No sustituye la revisión adversarial con juez (5.1). No publica ni aprueba sin confirmación |
+| `pr-reviewer` | 7 en riesgo bajo; control 2 como segunda lectura de IA | Review de un PR con un subagente revisor; verifica cada crítico leyendo el código antes de mostrarlo. Si el cambio pasó por la etapa 7, lee la descripción del PR, el diff de las pruebas y los archivos que toca el diff, sin explorar el resto del repo | No sustituye la revisión adversarial con juez (5.1). No publica ni aprueba sin confirmación |
 | `revisar-prs-hoja` | Control 2, del lado de quien revisa | `pr-reviewer` en paralelo sobre los PR de otros pendientes en la hoja de control, con 2ª vuelta sobre lo que se atendió | No publica sin confirmación ni marca aprobado en la hoja |
 | `pendientes-pro` | 9 y control 3 | Dice qué está mergeado a producción y no desplegado, qué cambios de otros se irían en el mismo despliegue y qué PR ya tiene todos los approves | Solo lee: no mergea ni despliega |
 | `registrar-despliegues-pro` | 9, ya desplegado | Anota en la hoja de despliegues cada PR propio que llegó a producción, con el despliegue que lo llevó | No borra ni edita filas; no registra PR de otros |
@@ -1604,7 +1713,8 @@ revisores, ids de las hojas, repos), como dice el README de la carpeta. Asumen r
    las revisiones de la etapa 8 que pida la ruta.
 2. Control 2: `actualizar-ramas-ambientes`, y `crear-pr` para abrir los PR de cada ambiente; `crear-pr` llama a
    `registrar-prs`.
-3. `pr-reviewer` sobre el PR propio antes de pedir review; quien revisa usa `revisar-prs-hoja`. Cada vuelta de
+3. `pr-reviewer` sobre el PR propio antes de pedir review, solo si el cambio no pasó por la etapa 7 (riesgo bajo);
+   quien revisa usa `revisar-prs-hoja`, acotado como dice el control 2. Cada vuelta de
    comentarios atendidos se vuelve a anotar con `registrar-prs`.
 4. Merge de los PRs aprobados a DEV y QA, y verificación en cada ambiente con los pasos "Cómo
    verificarlo"; si falla, el cambio regresa a la etapa 4. `seguimiento` mueve el cambio de etapa, y
@@ -1651,3 +1761,4 @@ hojas, tableros o PR siguen la regla 6.
 | 1.1 | 27-nov-2026 | Sin menciones a repos, incidentes, tickets ni personas. Aplica a back (Java, Go, Python, Rust, Node) y front (JS y TS): señales del diff, rutas, principios y herramientas por stack; esqueletos de propiedades y fuzzing de API en cinco stacks; sección 5.16 de pruebas de front; tabla de capacidades por repo en la sección 8 |
 | 1.2 | 27-nov-2026 | Skills del equipo en la carpeta `skills/`, sin datos de ningún equipo: abrir y registrar PR, revisar PR, ver qué falta desplegar, registrar despliegues y llevar el tablero de cambios. Nuevo anexo E con la etapa de cada una y lo que no hace; las etapas 7, 9 y 10, el control 2 y las secciones 5.12, 8 y 9 las citan |
 | 1.3 | 09-dic-2026 | Refinamiento del flujo: retornos desde Asegurar, Control 2 y Entregar en el diagrama y tabla; confirmación de clasificación tras etapa 5; cobertura del 90 % sobre el diff; regla 15 de tope de intentos; aislamiento de `C.4`/`C.5` en riesgo alto; regla de salida de etapa 7; momento del commit `aceptada` del ADR; auth en fuzzing de API; proporcionalidad en `PRU`, `IA` y 400 líneas; equivalentes agnósticos de herramienta; alineación de `actualizar-ramas-ambientes` con Control 2; métricas de falsos positivos y vía de urgencia en el piloto; aclaración de estilo JS/TS |
+| 1.4 | 11-dic-2026 | Menos consumo de tokens sin quitar controles de fallos caros. Cambios: regla 16 de contexto mínimo; brief del cambio y ficha `reglas-revisor.md` en lugar de la guía para los subagentes; tope de 8 hallazgos por revisor y de dos rondas de revisión; el juez descarta primero leyendo y reproduce solo lo de gravedad alta o media; en riesgo alto, dos revisores independientes y las pruebas a ciegas, propiedades y fuzzing en un solo subagente; lo recomendado pasa a obligatorio solo si cubre el hecho que hizo alto el riesgo; mutación con herramienta por omisión y mutantes vivos en lote; arnés de fuzzing reutilizable por repo; sin `security-reviewer` duplicado en la etapa 8; `pr-reviewer` acotado tras la etapa 7; modo determinista por repo (sección 8); salida filtrada de pruebas (anexo D); tokens por etapa en las métricas del piloto |
