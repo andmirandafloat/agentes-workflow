@@ -363,8 +363,11 @@ Cómo se hace:
 5. **El juez reproduce.** Es un subagente en contexto nuevo, nunca la sesión que implementó; puede
    ser la skill `pruebas-adversariales` en modo juez. Primero descarta leyendo lo que una
    validación previa frena o lo que contradice un contrato escrito. Después escribe y corre la
-   prueba mínima de cada hallazgo de gravedad alta o media (anexo C.3). Los de gravedad baja quedan
-   como "no reproducido: tope", salvo que toquen dinero o autorización. Un hallazgo sobre una
+   prueba mínima de cada hallazgo de gravedad alta o media (anexo C.3). La gravedad la pone el
+   revisor, pero el juez la revisa antes del tope: sube a media o alta un hallazgo de gravedad baja
+   que mueve dinero, deja datos incorrectos que llegan a negocio, toca seguridad o puede tumbar el
+   servicio, y dice por qué; nunca la baja. Los que siguen en gravedad baja quedan como "no
+   reproducido: tope", salvo que toquen dinero o autorización. Un hallazgo sobre una
    prueba débil ("solo prueba el mock") se reproduce con una mutación que esa prueba no detecta.
 6. **Se rechaza con una de cuatro razones:**
    - la prueba pasa: lo reportado no ocurre;
@@ -1446,7 +1449,10 @@ Antes de escribir pruebas:
 - une los hallazgos que tienen la misma causa;
 - rechaza leyendo, sin prueba, lo que una validación previa frena o lo que contradice un
   contrato escrito, citando la línea;
-- los de gravedad baja quedan como NO REPRODUCIDO, "tope", salvo que toquen dinero o
+- revisa la gravedad que puso el revisor: sube a media o alta un hallazgo de gravedad baja que
+  mueve dinero, deja datos incorrectos que llegan a negocio, toca seguridad o puede tumbar el
+  servicio, y di por qué; no la bajes;
+- los que siguen en gravedad baja quedan como NO REPRODUCIDO, "tope", salvo que toquen dinero o
   autorización.
 
 Por cada hallazgo de gravedad alta o media que quede:
@@ -1635,15 +1641,24 @@ pre-commit falla por deudas heredadas, `--no-verify` solo con permiso y después
 a mano (regla 4).
 
 **Salida filtrada para el agente** (regla 16). El agente corre las pruebas en silencio y lee solo
-las que fallan; el veredicto sale del código de salida y de los reportes, no del log (regla 6). En
-bash, cada comando va con `set -o pipefail` para que el recorte con `tail` no tape el código de
-salida.
+las que fallan; el veredicto sale del código de salida y de los reportes, no del log (regla 6).
+
+- **Código de salida.** En bash, `set -o pipefail` para que el recorte con `tail` no lo tape. Es el
+  de la corrida, nunca el de un `grep` de lectura: `grep` sale con 1 cuando no encuentra fallas, y
+  una corrida en verde se leería como falla. Por eso en Go la salida va a un archivo, se guarda el
+  código de `go test` y se filtra aparte.
+- **Reportes viejos.** Antes de cada corrida se borran los XML de la anterior: surefire no los
+  borra, y una falla vieja se leería como nueva.
+- **Total primero.** `head -n 200`, con 20 líneas por falla, corta en unas 10 sin avisar. Se cuenta
+  antes el total; si hay más, se leen por clase o por paquete.
+
+`<tmp>` es una carpeta temporal fuera del repo.
 
 | Stack | Correr en silencio | Leer solo lo que falla |
 | --- | --- | --- |
-| Java o Kotlin con Gradle | `./gradlew test --tests '<filtro>' -q --console=plain 2>&1 \| tail -n 30` | `grep -h -A 20 -E '<(failure\|error)[ >]' build/test-results/test/*.xml \| head -n 200` |
-| Java o Kotlin con Maven | `./mvnw -B -q test -Dtest='<filtro>' -Dsurefire.failIfNoSpecifiedTests=false 2>&1 \| tail -n 30` | `grep -h -A 20 -E '<(failure\|error)[ >]' target/surefire-reports/*.xml \| head -n 200` |
-| Go | `go test ./... -run '<filtro>' 2>&1 \| grep -E -A 20 '^(--- FAIL\|FAIL\|panic)' \| head -n 200` | La misma salida |
+| Java o Kotlin con Gradle | `rm -rf build/test-results/test && ./gradlew test --tests '<filtro>' -q --console=plain 2>&1 \| tail -n 30` | `grep -h -o -E '<(failure\|error)[ >]' build/test-results/test/*.xml \| wc -l` (total) y `grep -h -A 20 -E '<(failure\|error)[ >]' build/test-results/test/*.xml \| head -n 200` |
+| Java o Kotlin con Maven | `rm -rf target/surefire-reports && ./mvnw -B -q test -Dtest='<filtro>' -Dsurefire.failIfNoSpecifiedTests=false 2>&1 \| tail -n 30` | `grep -h -o -E '<(failure\|error)[ >]' target/surefire-reports/*.xml \| wc -l` (total) y `grep -h -A 20 -E '<(failure\|error)[ >]' target/surefire-reports/*.xml \| head -n 200` |
+| Go | `go test ./... -run '<filtro>' > <tmp>/go-test.txt 2>&1; echo "salida: $?"` | `grep -c -E '^--- FAIL' <tmp>/go-test.txt` (total) y `grep -E -A 20 '^(--- FAIL\|FAIL\|panic)' <tmp>/go-test.txt \| head -n 200` |
 | Python | `pytest -q -x --no-header -rf -k '<filtro>' 2>&1 \| tail -n 60` | La misma salida |
 | JS y TS | `npx vitest run '<filtro>' --reporter=dot 2>&1 \| tail -n 60` | La misma salida |
 
@@ -1698,7 +1713,7 @@ revisores, ids de las hojas, repos), como dice el README de la carpeta. Asumen r
 
 | Skill | Etapa o control | Qué hace | Qué no hace |
 | --- | --- | --- | --- |
-| `pruebas-adversariales` | 6 Atacar; 7 Revisar, como juez | Ataca el diff con pruebas adversariales que se quedan fallando si muestran un bug; en modo juez reproduce los hallazgos de los revisores y entrega la tabla de veredictos. Trae versión para Antigravity | No corrige el código, no hace push ni abre PR. No sustituye a los revisores: en la etapa 7 solo juzga |
+| `pruebas-adversariales` | 6 Atacar; 7 Revisar, como juez | Ataca el diff con pruebas adversariales que se quedan fallando si muestran un bug; en modo juez reproduce los hallazgos de los revisores y entrega la tabla de veredictos. Trae versión para Antigravity | No corrige el código, no hace push ni abre PR, y no hace commit si el pre-commit corre las pruebas y quedan en rojo. No corre en la sesión que escribió el cambio. No sustituye a los revisores: en la etapa 7 solo juzga |
 | `actualizar-ramas-ambientes` | Control 2, antes de `crear-pr` | Pone las ramas de ambiente locales en el commit de `origin`, solo con fast-forward | No reescribe ramas con commits locales ni cambia de rama; pregunta |
 | `crear-pr` | Control 2 | Abre los PR del flujo de ramas: la rama de cada ambiente sale de ese ambiente y lleva los commits propios por cherry-pick. Pide review a los revisores del equipo | No usa `--force`, no rehace ramas que salieron de otro ambiente, no firma como IA |
 | `registrar-prs` | Control 2 | Anota cada PR propio en la hoja de control y le actualiza ronda, aprobado, revisor y estado desde GitHub | No toca filas de otros ni abre, mergea o comenta PR |
@@ -1762,4 +1777,4 @@ hojas, tableros o PR siguen la regla 6.
 | 1.1 | 27-nov-2026 | Sin menciones a repos, incidentes, tickets ni personas. Aplica a back (Java, Go, Python, Rust, Node) y front (JS y TS): señales del diff, rutas, principios y herramientas por stack; esqueletos de propiedades y fuzzing de API en cinco stacks; sección 5.16 de pruebas de front; tabla de capacidades por repo en la sección 8 |
 | 1.2 | 27-nov-2026 | Skills del equipo en la carpeta `skills/`, sin datos de ningún equipo: abrir y registrar PR, revisar PR, ver qué falta desplegar, registrar despliegues y llevar el tablero de cambios. Nuevo anexo E con la etapa de cada una y lo que no hace; las etapas 7, 9 y 10, el control 2 y las secciones 5.12, 8 y 9 las citan |
 | 1.3 | 09-dic-2026 | Refinamiento del flujo: retornos desde Asegurar, Control 2 y Entregar en el diagrama y tabla; confirmación de clasificación tras etapa 5; cobertura del 90 % sobre el diff; regla 15 de tope de intentos; aislamiento de `C.4`/`C.5` en riesgo alto; regla de salida de etapa 7; momento del commit `aceptada` del ADR; auth en fuzzing de API; proporcionalidad en `PRU`, `IA` y 400 líneas; equivalentes agnósticos de herramienta; alineación de `actualizar-ramas-ambientes` con Control 2; métricas de falsos positivos y vía de urgencia en el piloto; aclaración de estilo JS/TS |
-| 1.4 | 11-dic-2026 | Menos consumo de tokens sin quitar controles de fallos caros. Cambios: regla 16 de contexto mínimo; brief del cambio y ficha `reglas-revisor.md` en lugar de la guía para los subagentes; tope de 8 hallazgos por revisor y de dos rondas de revisión; el juez descarta primero leyendo y reproduce solo lo de gravedad alta o media; en riesgo alto, dos revisores independientes y las pruebas a ciegas, propiedades y fuzzing en un solo subagente; lo recomendado pasa a obligatorio solo si cubre el hecho que hizo alto el riesgo; mutación con herramienta por omisión y mutantes vivos en lote; arnés de fuzzing reutilizable por repo; sin `security-reviewer` duplicado en la etapa 8; `pr-reviewer` acotado tras la etapa 7; modo determinista por repo (sección 8); salida filtrada de pruebas (anexo D); tokens por etapa en las métricas del piloto |
+| 1.4 | 11-dic-2026 | Menos consumo de tokens sin quitar controles de fallos caros. Cambios: regla 16 de contexto mínimo; brief del cambio y ficha `reglas-revisor.md` en lugar de la guía para los subagentes; tope de 8 hallazgos por revisor y de dos rondas de revisión; el juez descarta primero leyendo y reproduce solo lo de gravedad alta o media; en riesgo alto, dos revisores independientes y las pruebas a ciegas, propiedades y fuzzing en un solo subagente; lo recomendado pasa a obligatorio solo si cubre el hecho que hizo alto el riesgo; mutación con herramienta por omisión y mutantes vivos en lote; arnés de fuzzing reutilizable por repo; sin `security-reviewer` duplicado en la etapa 8; `pr-reviewer` acotado tras la etapa 7; modo determinista por repo (sección 8); salida filtrada de pruebas (anexo D), con el código de salida de la corrida, sin XML de corridas anteriores y con el total de fallas antes del recorte; el juez revisa la gravedad del revisor antes del tope y solo la sube; tokens por etapa en las métricas del piloto |

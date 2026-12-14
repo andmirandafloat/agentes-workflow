@@ -44,8 +44,10 @@ se debilita para pasar (sin `@Disabled`, `it.skip`, `t.Skip`, aserciones borrada
 
 1. **Primero lee y después prueba.** Antes de escribir una prueba, descarta lo que una validación previa frena o
    lo que contradice un contrato escrito, citando la línea.
-2. Escribe y corre la prueba mínima **solo para los hallazgos de gravedad alta o media**. Los de gravedad baja
-   quedan como "no reproducido: tope", salvo que toquen dinero o autorización.
+2. Escribe y corre la prueba mínima **solo para los hallazgos de gravedad alta o media**. Antes del tope revisa la
+   gravedad del revisor: sube a media o alta lo que mueve dinero, deja datos incorrectos que llegan a negocio, toca
+   seguridad o puede tumbar el servicio, y dice por qué; nunca la baja. Los que siguen en gravedad baja quedan como
+   "no reproducido: tope", salvo que toquen dinero o autorización.
 3. Une los hallazgos que tienen la misma causa. Un hallazgo sobre una prueba débil se reproduce con una mutación
    que esa prueba no detecta.
 4. Veredictos:

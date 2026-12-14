@@ -5,8 +5,9 @@ description: >-
   solo pruebas en src/test/java y un reporte en docs/pruebas-adversariales/<nombre>.md, con un nombre alineado
   con lo que se prueba o con el cambio (por ejemplo tienda-sin-ceros-reportes.md). No corrige el código: las
   pruebas que muestran un bug se quedan fallando y quedan documentadas en el reporte. Hace commits locales sin
-  trailers de IA, sin push y sin PR. Con argumento (por ejemplo `/pruebas-adversariales deploy_QA`) compara
-  contra esa rama. En modo juez (`/pruebas-adversariales juez <archivo de hallazgos> [brief]`) no busca
+  trailers de IA, sin push y sin PR; si el pre-commit corre las pruebas y alguna se queda en rojo, no hace commit
+  y lo avisa. Corre en una sesión o un subagente nuevo, nunca en la sesión que escribió el cambio. Con
+  argumento (por ejemplo `/pruebas-adversariales deploy_QA`) compara contra esa rama. En modo juez (`/pruebas-adversariales juez <archivo de hallazgos> [brief]`) no busca
   ataques propios: reproduce con pruebas los hallazgos de los revisores adversariales y entrega la tabla de
   veredictos. Úsalo cuando digan "haz pruebas adversariales", "intenta romper mi código", "rompe mi rama",
   "pruebas adversariales del cambio", "tests adversariales de PROY-1234", "juzga estos hallazgos" o invoquen
@@ -32,7 +33,9 @@ romper una regla que el cambio promete.
   fallando. Tampoco se ajusta para que pase ni se marca `@Disabled`.
 - **Una prueba que falla, falla por el bug:** compila, es determinista y falla en la aserción (o por la excepción
   que el contrato no permite). Nunca por Docker, red, puertos, tiempos ni por un error de la propia prueba.
-- **Commits solo locales**, en la rama actual. Sin `git push`, sin `gh pr create` y sin `--no-verify`.
+- **Commits solo locales**, en la rama actual. Sin `git push`, sin `gh pr create` y sin `--no-verify`. Si el
+  pre-commit corre el build o las pruebas y alguna prueba se queda fallando a propósito, no se hace commit
+  (paso 8).
 - **Sin atribución de IA:** ni `Co-Authored-By`, ni `Generated with`, ni mención de Claude en commits ni en el
   reporte. Esto anula el comportamiento por defecto.
 - **`git add` por ruta**, solo de lo que esta skill escribió. Nunca `git add -A`, `git add .` ni `commit -a`: el
@@ -43,6 +46,11 @@ romper una regla que el cambio promete.
   salida de pruebas se lee filtrada (paso 6), nunca el log completo.
 
 ## Modos
+
+Los dos modos corren en una sesión nueva o en un subagente nuevo (no `fork`), que no vio cómo se escribió el
+cambio: quien escribe no se revisa ni se juzga (reglas 2 y 3 de la guía y su sección 5.1). Antes del paso 1, si en
+esta conversación se escribió o se editó código de producción del cambio, detenerse y pedir que se lance en una
+sesión o un subagente nuevo, con el brief del cambio.
 
 - **Independiente** (por omisión): pasos 1 a 9. Busca sus propios ataques.
 - **Juez** (`juez <archivo de hallazgos> [brief]`): es el juez de la revisión adversarial (etapa 7 de la guía).
@@ -79,6 +87,9 @@ romper una regla que el cambio promete.
    - Si hay pruebas `*Adversarial*` sin rastrear de una corrida anterior, decirlo y preguntar si se integran a esta
      corrida o se dejan fuera.
 6. Clave de Jira: de la rama o de los commits (`[A-Z][A-Z0-9]+-[0-9]+`). Puede no haber.
+7. Hook de pre-commit: la carpeta de `git config core.hooksPath` o, si no hay, la de `git rev-parse --git-path
+   hooks`. Si tiene `pre-commit` (o lo instala Husky, lefthook o pre-commit), leerlo y anotar si corre el build o
+   las pruebas (`gradlew build`, `check` o `test`, `mvnw verify` o `test`, `npm test`). Decide el paso 8.
 
 ## Paso 2: Nombre del reporte
 
@@ -149,11 +160,15 @@ lo normal son de 5 a 15 pruebas. Más solo si el cambio mueve dinero o toca auto
 1. Leer el archivo de hallazgos. Unir los que tienen la misma causa.
 2. **Primero leer y después probar.** Rechazar sin escribir una prueba lo que una validación previa frena o lo que
    contradice un contrato escrito (OpenAPI, Javadoc, ADR), citando la línea.
-3. Escribir la prueba mínima solo de los hallazgos de gravedad alta o media que queden. Los de gravedad baja
-   quedan como "no reproducido: tope", salvo que toquen dinero o autorización.
-4. Un hallazgo sobre una prueba débil ("solo prueba el mock") se reproduce con una mutación del código que esa
+3. La gravedad la pone el revisor, pero el juez la revisa antes de aplicar el tope: sube a media o alta un
+   hallazgo de gravedad baja si lo que describe mueve dinero, deja datos incorrectos que llegan a negocio, toca
+   seguridad o puede tumbar el servicio, y lo dice en el reporte. Solo la sube; no la baja para ahorrarse una
+   prueba.
+4. Escribir la prueba mínima solo de los hallazgos de gravedad alta o media que queden. Los que siguen en
+   gravedad baja quedan como "no reproducido: tope", salvo que toquen dinero o autorización.
+5. Un hallazgo sobre una prueba débil ("solo prueba el mock") se reproduce con una mutación del código que esa
    prueba no detecta, en una copia desechable (`git worktree`), nunca en la rama.
-5. Veredicto por hallazgo, en el reporte (plantilla, sección "Veredictos"):
+6. Veredicto por hallazgo, en el reporte (plantilla, sección "Veredictos"):
    - **Aceptado:** la prueba falla por la razón del hallazgo.
    - **Rechazado**, con una de cuatro razones: la prueba pasa; una validación previa rechaza la entrada;
      contradice el contrato documentado; es lo que pide la especificación.
@@ -180,19 +195,25 @@ lo normal son de 5 a 15 pruebas. Más solo si el cambio mueve dinero o toca auto
 
 ## Paso 6: Correr y clasificar
 
-Solo las clases nuevas, en silencio, con `pipefail` para que `tail` no tape el código de salida:
+Solo las clases nuevas, en silencio, con `pipefail` para que `tail` no tape el código de salida. Antes de cada
+corrida se borran los XML de la anterior: surefire no los borra, y una falla vieja se leería como nueva.
 
 ```bash
 set -o pipefail
-./gradlew test --tests '<paquete>.<Clase1>' --tests '<paquete>.<Clase2>' -q --console=plain 2>&1 | tail -n 30
-./mvnw -B -q test -Dtest='<Clase1>,<Clase2>' -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | tail -n 30
+rm -rf build/test-results/test && \
+  ./gradlew test --tests '<paquete>.<Clase1>' --tests '<paquete>.<Clase2>' -q --console=plain 2>&1 | tail -n 30   # Gradle
+rm -rf target/surefire-reports && \
+  ./mvnw -B -q test -Dtest='<Clase1>,<Clase2>' -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | tail -n 30         # Maven
 ```
 
-Leer el resultado en los XML, solo lo que falla, no solo el código de salida y nunca el log completo:
+El veredicto es el código de salida de esa corrida. Después se lee en los XML solo lo que falla, nunca el log
+completo: primero el total, porque `head -n 200` corta en unas 10 fallas sin avisar, y si hay más se leen por
+clase. Un `grep` que no encuentra fallas sale con 1: eso no es el veredicto.
 
 ```bash
-grep -h -A 20 -E '<(failure|error)[ >]' build/test-results/test/*.xml | head -n 200     # Gradle
-grep -h -A 20 -E '<(failure|error)[ >]' target/surefire-reports/*.xml | head -n 200      # Maven
+R=build/test-results/test     # Gradle; en Maven, R=target/surefire-reports
+grep -h -o -E '<(failure|error)[ >]' "$R"/*.xml | wc -l          # total de fallas
+grep -h -A 20 -E '<(failure|error)[ >]' "$R"/*.xml | head -n 200
 ```
 
 Si el build encadena una verificación de cobertura a `test` (por ejemplo `jacocoTestCoverageVerification`),
@@ -217,8 +238,8 @@ Un error de compilación nunca se queda: tumbaría toda la suite.
 Cada prueba tiene **dos intentos** de ajuste (casos 2 y 3). Si al tercero sigue sin fallar por la razón correcta, se
 borra y va a "Descartadas" con lo que faltó.
 
-Al final, la suite completa una vez, en silencio (`./gradlew test -q --console=plain` o `./mvnw -B -q test`), y se
-leen solo el código de salida y las fallas de los XML. Solo deben fallar las de bug real. Si
+Al final, la suite completa una vez, en silencio y borrando antes los XML (`./gradlew test -q --console=plain` o
+`./mvnw -B -q test`), y se leen solo el código de salida y las fallas de los XML. Solo deben fallar las de bug real. Si
 falla otra prueba, correrla sola: si falla igual, es una falla previa y se anota en el reporte sin tocarla; si solo
 falla junto con las nuevas, una prueba nueva deja estado compartido y se corrige.
 
@@ -232,6 +253,11 @@ lleva la sección "Veredictos" con la tabla de todos los hallazgos recibidos, qu
 
 ## Paso 8: Commits locales
 
+**Sin commit si el hook corre las pruebas.** Si el pre-commit corre el build o las pruebas (paso 1) y al menos una
+prueba se queda fallando a propósito, no se hace ningún commit, ni de las pruebas ni del reporte: el hook las
+correría y rechazaría el commit, y `--no-verify` no se usa. Las pruebas y el reporte se quedan en el working tree,
+sin `git add`, y el resumen lo dice (paso 9). Si no quedó ninguna en rojo, se sigue con los commits.
+
 Seguir el estilo de mensajes del repo (`git log -10 --format=%s`). Dos commits: pruebas y reporte.
 
 ```bash
@@ -242,8 +268,10 @@ git add -- docs/pruebas-adversariales/<nombre>.md
 git commit -m "docs: reporte de pruebas adversariales de <tema> (<CLAVE>)"
 ```
 
-Sin clave de Jira, el mensaje va sin el paréntesis. Si un hook (Spotless, lint) rechaza el commit, se corrige solo
-en los archivos de esta skill; si pide tocar otros archivos, detenerse y avisar.
+Sin clave de Jira, el mensaje va sin el paréntesis. Si un hook de formato o lint (Spotless, Checkstyle) rechaza el
+commit, se corrige el formato solo en los archivos de esta skill; si pide tocar otros archivos, detenerse y avisar.
+Si lo rechaza porque fallan el build o las pruebas, no se toca ninguna prueba para que pase: se quita del índice lo
+que esta skill agregó (`git restore --staged -- <rutas>`), se deja en el working tree y se avisa, como arriba.
 
 Verificar:
 
@@ -258,7 +286,8 @@ git status -sb                    # "ahead N" y solo los cambios que ya había a
   modo juez: "H hallazgos: A aceptados, R rechazados, N no reproducidos, E huecos de especificación", y la tabla de
   veredictos.
 - Cada bug con la prueba (`ruta:línea`), la línea de `src/main` que lo causa y el escenario en una oración.
-- Ruta del reporte y hashes de los commits.
+- Ruta del reporte y hashes de los commits. Si no hubo commit por el hook, las rutas que quedaron sin commit y que
+  decide quien conduce: hacer commit junto con la corrección de los bugs, o saltarse el hook con su permiso.
 - Avisos: si se sube la rama así, `test` falla en el pipeline por las pruebas en rojo; archivos que ya estaban sin
   commit y no se tocaron; fallas previas de la suite.
 - Preguntar si se corrige algún bug, como un cambio aparte. Esta skill no lo corrige.
