@@ -1,7 +1,7 @@
 # Reglas para revisores y juez
 
 Ficha de una página que reciben los revisores adversariales, el juez y `pr-reviewer` **en lugar de la guía
-completa** ([plan de desarrollo con agentes](plan-desarrollo-con-agentes.md), v1.4, regla 16). Resume las reglas 1
+completa** ([plan de desarrollo con agentes](plan-desarrollo-con-agentes.md), v1.5, regla 16). Resume las reglas 1
 a 3 y 6 de la sección 1, las diez reglas priorizadas de la sección 7 y los criterios de las secciones 5.1 y C.3.
 Si cambia alguna de esas secciones, se actualiza esta ficha en el mismo commit.
 

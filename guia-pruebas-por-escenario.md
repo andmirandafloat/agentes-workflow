@@ -1,6 +1,6 @@
 # Guía de pruebas por escenario
 
-Referencia rápida extraída del [plan de desarrollo con agentes](plan-desarrollo-con-agentes.md) (v1.4). Resume **qué pruebas aplicar** y **en qué escenarios**, para consultar al planear o revisar un cambio. La lee quien conduce el cambio; los subagentes no la leen: reciben el brief del cambio y [`reglas-revisor.md`](reglas-revisor.md) (ver [Consumo de tokens](#consumo-de-tokens-reglas-para-los-agentes)).
+Referencia rápida extraída del [plan de desarrollo con agentes](plan-desarrollo-con-agentes.md) (v1.5). Resume **qué pruebas aplicar** y **en qué escenarios**, para consultar al planear o revisar un cambio. La lee quien conduce el cambio; los subagentes no la leen: reciben el brief del cambio y [`reglas-revisor.md`](reglas-revisor.md) (ver [Consumo de tokens](#consumo-de-tokens-reglas-para-los-agentes)).
 
 ---
 
